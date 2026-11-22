@@ -613,6 +613,8 @@ This continues [cagcoach/ha-ipixel-color](https://github.com/cagcoach/ha-ipixel-
 
 **Text is cut off or the display jumps between two views.** The string is longer than the panel fits. Shorten it, or use `send_text` with scrolling.
 
+**The Display text field rejects text over ~255 characters.** That is a Home Assistant core limit, not this integration's: every `text` entity's value is capped at 255 characters because it is stored as the entity's state, and state strings are capped at 255 characters platform-wide. The panel protocol itself allows up to 500 characters — to use the full range, call the `send_text` action instead of writing to the `Display` field; it is not limited by the state cap.
+
 **The selected font has no effect.** Check the log for `Font ... not found in any location`. Font files belong in the integration's `fonts/` folder; a restart is needed after adding one.
 
 **Colour and text change at different times.** See [Avoiding flicker](#avoiding-flicker-how-updates-actually-work).

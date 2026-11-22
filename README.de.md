@@ -618,6 +618,8 @@ Er führt [cagcoach/ha-ipixel-color](https://github.com/cagcoach/ha-ipixel-color
 
 **Text wird abgeschnitten oder die Anzeige springt zwischen zwei Ansichten.** Die Zeichenkette ist länger, als auf das Panel passt. Kürzen oder `send_text` mit Lauftext verwenden.
 
+**Das Textfeld Display verweigert Text ab etwa 255 Zeichen.** Das ist eine Grenze von Home Assistant selbst, nicht dieser Integration: Der Wert jeder `text`-Entity wird als deren State gespeichert, und States sind plattformweit auf 255 Zeichen begrenzt. Das Protokoll des Panels erlaubt bis zu 500 Zeichen — für den vollen Umfang die Aktion `send_text` statt des Felds `Display` verwenden, die unterliegt dieser State-Grenze nicht.
+
 **Die gewählte Schrift wirkt nicht.** Im Protokoll nach `Font ... not found in any location` suchen. Schriftdateien gehören in den Ordner `fonts/` der Integration, danach ist ein Neustart nötig.
 
 **Farbe und Text ändern sich zu unterschiedlichen Zeitpunkten.** Siehe [Flackern vermeiden](#flackern-vermeiden-wie-updates-wirklich-funktionieren).
