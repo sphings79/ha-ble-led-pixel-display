@@ -547,6 +547,30 @@ Icons werden bei Bedarf geladen, jeder MDI-Name funktioniert also, ohne den Icon
 
 `send_layout` setzt bis zu vier Icons, ein Bild und vier unabhängige Textbereiche zusammen, jeweils mit eigener Position, Farbe, Ausrichtung und optionalem Scrollen oder Blinken.
 
+Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scroll_mode: bounce` gleitet er stattdessen bis zu seinem Ende, pausiert eine Sekunde und gleitet zurück. Zeilen, die passen, bleiben stehen – praktisch für Songtitel und Interpreten:
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_frame_ms: 160
+    texts:
+      - text: "{{ state_attr('media_player.spotify', 'media_title') }}"
+        y: 0
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+      - text: "{{ state_attr('media_player.spotify', 'media_artist') }}"
+        y: 7
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+```
+
+Hin- und herlaufende Bereiche wenden gleichzeitig, so ist jede Animation genau ein sauberes Hin und Zurück.
+
 ### Lauftext, vom Gerät gerendert
 
 ```yaml

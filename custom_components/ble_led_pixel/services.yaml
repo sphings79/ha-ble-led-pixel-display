@@ -596,7 +596,9 @@ send_layout:
         colour, wrap, alignment, scroll and blink setting. YAML only. When
         present it takes precedence over the text/text_x/... fields above.
         Each entry takes: text (required), x, y, size, font, color_hex, wrap,
-        align, scroll, line_spacing, blink, blink_interval_ms.
+        align, scroll, scroll_mode, line_spacing, blink, blink_interval_ms.
+        scroll_mode is loop (default) or bounce: a bouncing text slides to
+        its end, rests a second and slides back instead of looping.
       required: false
       example: |
         - text: "Living room"
@@ -608,6 +610,7 @@ send_layout:
           y: 8
           size: 8
           scroll: true
+          scroll_mode: bounce
         - text: "ALARM"
           x: 0
           y: 16

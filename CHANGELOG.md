@@ -600,6 +600,16 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [Unreleased]
+
+### Added
+
+- **Back-and-forth scrolling in `send_layout`.** A text entry with
+  `scroll: true` can now take `scroll_mode: bounce`: when it does not fit, it
+  slides to its end, rests for a second and slides back, instead of looping
+  round. Bouncing entries share one cycle and turn around together, so the GIF
+  loops cleanly. `scroll_mode` defaults to `loop`, the existing behaviour.
+
 ## [2.5.1] - 2026-11-22
 
 ### Fixed

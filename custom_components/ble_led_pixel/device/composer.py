@@ -44,6 +44,9 @@ MAX_ICON_ELEMENTS = 4
 # Hard cap on generated frames, in case multiple independently-looping
 # scroll/blink cycles have a combined length (LCM) that would otherwise be huge
 MAX_ANIMATION_FRAMES = 240
+# How long a back-and-forth (scroll_mode: bounce) text rests at each end
+# before turning around.
+BOUNCE_PAUSE_MS = 1000
 
 
 def _lcm(a: int, b: int) -> int:
@@ -312,8 +315,11 @@ def _prepare_text_item(
         canvas_width: Device width, used to compute available space for
             wrapping/scrolling.
         item: Dict with keys 'text' (required), 'x', 'y', 'size', 'font',
-            'color_hex', 'wrap', 'scroll', 'line_spacing', 'align',
-            'blink', 'blink_interval_ms' (all optional).
+            'color_hex', 'wrap', 'scroll', 'scroll_mode', 'line_spacing',
+            'align', 'blink', 'blink_interval_ms' (all optional).
+            scroll_mode is 'loop' (default: the text runs through and
+            wraps around) or 'bounce' (the text slides to its end, rests,
+            and slides back).
         scroll_step: Pixels moved per animation frame (shared by all
             scrolling items, so their loops can be kept in sync).
         scroll_gap: Blank pixels between loop passes (shared).
@@ -328,6 +334,7 @@ def _prepare_text_item(
     color_hex = item.get("color_hex", "ffffff")
     wrap = item.get("wrap", True)
     scroll = item.get("scroll", False)
+    scroll_mode = item.get("scroll_mode", "loop")
     line_spacing = int(item.get("line_spacing", 1))
     align = item.get("align", "left")
     blink = bool(item.get("blink", False))
@@ -348,6 +355,20 @@ def _prepare_text_item(
         item["text"], size, font, color_hex, max_width=None,
         line_spacing=line_spacing, align=align,
     )
+
+    if scroll and scroll_mode == "bounce" and natural_img.width > scroll_avail:
+        # Back and forth: slide until the text's right edge reaches the end
+        # of the available space, rest, slide back. The cycle length (and
+        # the rest at each end) is settled in _render_layout_media, so every
+        # bouncing text turns around at the same moment.
+        overflow = natural_img.width - scroll_avail
+        return {
+            "mode": "bounce", "x": x, "y": y, "avail": scroll_avail,
+            "img": natural_img, "overflow": overflow,
+            "moves": max(1, math.ceil(overflow / max(1, scroll_step))),
+            "h": natural_img.height, "blink": blink,
+            "blink_interval_ms": blink_interval_ms,
+        }
 
     if scroll and natural_img.width > scroll_avail:
         strip_w = natural_img.width + scroll_gap
@@ -390,6 +411,22 @@ def _is_blink_visible(k: int, blink_interval_ms: int, frame_ms: int) -> bool:
     """Whether a blinking item is in its 'on' state at frame k."""
     frames_per_state = max(1, round(blink_interval_ms / max(1, frame_ms)))
     return (k // frames_per_state) % 2 == 0
+
+
+def _bounce_offset(k: int, item: dict, scroll_step: int) -> int:
+    """Horizontal crop offset of a bouncing text at frame k.
+
+    One cycle of item["n_steps"] frames: rest at the start, slide to the
+    end, rest at the end, slide back. The rests last item["hold"] frames
+    plus the frame on which the text arrives.
+    """
+    t = k % item["n_steps"]
+    half = item["n_steps"] // 2
+    if t < half:
+        pos = max(0, t - item["hold"] + 1)
+    else:
+        pos = max(0, item["moves"] - max(0, t - half - item["hold"] + 1))
+    return min(item["overflow"], pos * scroll_step)
 
 
 async def build_layout_media(
@@ -477,8 +514,9 @@ def _render_layout_media(
         image_height: If given, resize the image to this height.
         texts: List of up to MAX_TEXT_ELEMENTS dicts, each with:
             text (required), x, y, size, font, color_hex, wrap, scroll,
-            line_spacing, align ('left'/'right'/'center'), blink,
-            blink_interval_ms (all optional). Extra items beyond the
+            scroll_mode ('loop'/'bounce'), line_spacing, align
+            ('left'/'right'/'center'), blink, blink_interval_ms (all
+            optional). Extra items beyond the
             limit are ignored (with a warning).
         scroll_step: Pixels moved per animation frame, shared by every
             scrolling text (keeps them moving at the same rate so their
@@ -510,7 +548,18 @@ def _render_layout_media(
         for item in texts
     ]
 
-    scrolling = [p for p in prepared if p["mode"] == "scroll"]
+    # Bouncing texts share one cycle, sized for the one with the furthest
+    # to travel, so they all turn around together and the GIF loops cleanly.
+    # Shorter travellers simply rest a little longer at each end.
+    bouncing = [p for p in prepared if p["mode"] == "bounce"]
+    if bouncing:
+        hold = max(1, round(BOUNCE_PAUSE_MS / max(1, scroll_frame_ms)))
+        half = max(p["moves"] for p in bouncing) + hold
+        for p in bouncing:
+            p["n_steps"] = 2 * half
+            p["hold"] = half - p["moves"]
+
+    scrolling = [p for p in prepared if p["mode"] in ("scroll", "bounce")]
     any_blink_text = any(p["blink"] for p in prepared)
     needs_animation = bool(scrolling) or any_blink_text or bool(blinking_icons)
 
@@ -552,6 +601,10 @@ def _render_layout_media(
                 continue
             if item["mode"] == "static":
                 frame.paste(item["img"], (item["x"], item["y"]), mask=item["img"])
+            elif item["mode"] == "bounce":
+                offset = _bounce_offset(k, item, scroll_step)
+                window = item["img"].crop((offset, 0, offset + item["avail"], item["h"]))
+                frame.paste(window, (item["x"], item["y"]), mask=window)
             else:
                 offset = (k * scroll_step) % item["strip_w"]
                 window = item["strip"].crop((offset, 0, offset + item["avail"], item["h"]))

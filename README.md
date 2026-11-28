@@ -542,6 +542,30 @@ Icons are fetched on demand, so any MDI name works without shipping the icon set
 
 `send_layout` composes up to four icons, an image and four independent text areas, each with its own position, colour, alignment and optional scrolling or blinking.
 
+A scrolling text area loops by default. Set `scroll_mode: bounce` to have it slide to its end, rest for a second and slide back instead. Lines that fit stay still, so this suits song titles and artist names:
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_frame_ms: 160
+    texts:
+      - text: "{{ state_attr('media_player.spotify', 'media_title') }}"
+        y: 0
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+      - text: "{{ state_attr('media_player.spotify', 'media_artist') }}"
+        y: 7
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+```
+
+Bouncing areas turn around together, so each animation is one clean back-and-forth.
+
 ### Scrolling text rendered by the device
 
 ```yaml
