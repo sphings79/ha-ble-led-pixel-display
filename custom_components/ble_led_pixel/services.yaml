@@ -599,6 +599,9 @@ send_layout:
         align, scroll, scroll_mode, line_spacing, blink, blink_interval_ms.
         scroll_mode is loop (default) or bounce: a bouncing text slides to
         its end, rests a second and slides back instead of looping.
+        The text itself may colour parts with [#rrggbb]...[/] and hold MDI
+        icons as [mdi:name], drawn as tall as the line in the colour active
+        there. Text with such markup is not word-wrapped.
       required: false
       example: |
         - text: "Living room"
@@ -611,6 +614,11 @@ send_layout:
           size: 8
           scroll: true
           scroll_mode: bounce
+        - text: "[mdi:train][#ff2020]4m[/] S3 Rhenen"
+          x: 0
+          y: 24
+          size: 8
+          scroll: true
         - text: "ALARM"
           x: 0
           y: 16

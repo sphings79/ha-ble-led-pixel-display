@@ -571,6 +571,19 @@ Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scrol
 
 Hin- und herlaufende Bereiche wenden gleichzeitig, so ist jede Animation genau ein sauberes Hin und Zurück.
 
+Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text — anders als bei `send_text`, dessen Farben pro Zeichen das Panel während seines eigenen Scroll-Effekts verwirft:
+
+```yaml
+texts:
+  - text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+    font: Micro5
+    size: 11
+    y: 5
+    scroll: true
+```
+
+Text mit solchen Markierungen wird nicht umgebrochen; `\n` bricht weiterhin Zeilen.
+
 ### Lauftext, vom Gerät gerendert
 
 ```yaml

@@ -566,6 +566,19 @@ A scrolling text area loops by default. Set `scroll_mode: bounce` to have it sli
 
 Bouncing areas turn around together, so each animation is one clean back-and-forth.
 
+Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike — unlike `send_text`, whose per-character colours the panel drops while its own scroll effect runs:
+
+```yaml
+texts:
+  - text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+    font: Micro5
+    size: 11
+    y: 5
+    scroll: true
+```
+
+Text with inline markup is not word-wrapped; `\n` still breaks lines.
+
 ### Scrolling text rendered by the device
 
 ```yaml

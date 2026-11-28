@@ -609,6 +609,14 @@ out is easy and undoing it needs physical access to the power supply.
   slides to its end, rests for a second and slides back, instead of looping
   round. Bouncing entries share one cycle and turn around together, so the GIF
   loops cleanly. `scroll_mode` defaults to `loop`, the existing behaviour.
+- **Inline colours and MDI icons in `send_layout` texts.** A text can colour
+  parts with `[#rrggbb]...[/]` (tags nest) and hold icons as `[mdi:name]`,
+  drawn as tall as the line in the colour active there, with a one-pixel gap
+  after them. Works for static, looping and bouncing text. `send_text` keeps
+  its own tags, but the panel drops per-character colours while it scrolls;
+  this gives coloured, scrolling text with icons. Inline icons are fetched
+  like the layout's own icons; one that cannot be found is left out with a
+  warning. Text with inline markup is not word-wrapped.
 
 ## [2.5.1] - 2026-11-22
 

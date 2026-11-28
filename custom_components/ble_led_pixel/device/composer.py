@@ -21,6 +21,7 @@ import asyncio
 import io
 import logging
 import math
+import re
 
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont
@@ -227,6 +228,129 @@ def render_text_element(
     return img
 
 
+# Inline markup inside send_layout texts:
+#   [#rrggbb]...[/]   colour the enclosed characters (tags nest)
+#   [mdi:name]        an MDI icon, line height, in the colour active there
+INLINE_TOKEN_RE = re.compile(
+    r"\[#([0-9a-fA-F]{6})\]|(\[/\])|\[mdi:([a-z0-9][a-z0-9-]*)\]", re.IGNORECASE
+)
+
+
+def has_inline_markup(text: str) -> bool:
+    """Whether a layout text uses inline colour tags or inline MDI icons."""
+    return bool(INLINE_TOKEN_RE.search(text or ""))
+
+
+def inline_icon_names(text: str) -> list[str]:
+    """The MDI icon names used inline in a layout text, as 'mdi:name'."""
+    return [f"mdi:{m.group(3).lower()}" for m in INLINE_TOKEN_RE.finditer(text or "") if m.group(3)]
+
+
+def _parse_inline_markup(line: str, default_color: str) -> list[tuple[str, str, str]]:
+    """Split one line into ('text' | 'icon', value, colour_hex) runs."""
+    runs: list[tuple[str, str, str]] = []
+    stack = [default_color.lstrip("#").lower()]
+    last = 0
+    for match in INLINE_TOKEN_RE.finditer(line):
+        if match.start() > last:
+            runs.append(("text", line[last:match.start()], stack[-1]))
+        color, close, icon = match.groups()
+        if color is not None:
+            stack.append(color.lower())
+        elif close is not None:
+            if len(stack) > 1:
+                stack.pop()
+        else:
+            runs.append(("icon", f"mdi:{icon.lower()}", stack[-1]))
+        last = match.end()
+    if last < len(line):
+        runs.append(("text", line[last:], stack[-1]))
+    return runs
+
+
+def _load_font(font_name: str | None, font_size: float):
+    """The layout font object for a bundled font name and size."""
+    font_path = get_font_path(font_name or DEFAULT_SMALL_FONT)
+    if font_path is not None:
+        return ImageFont.truetype(str(font_path), size=max(1, round(font_size)))
+    _LOGGER.warning("Font '%s' not found, falling back to PIL default", font_name)
+    return ImageFont.load_default()
+
+
+def render_rich_text(
+    text: str,
+    font_size: float = DEFAULT_SMALL_FONT_SIZE,
+    font_name: str | None = None,
+    color_hex: str = "ffffff",
+    svgs: dict[str, str] | None = None,
+    line_spacing: int = 1,
+    align: str = "left",
+) -> Image.Image:
+    """Render text with inline colour tags and inline MDI icons.
+
+    Like render_text_element, but every run of characters gets its own
+    colour and [mdi:name] tokens become icons as tall as the line, drawn in
+    the colour active at that point, with a one-pixel gap after them. Lines
+    break only at '\\n' - text with inline markup is never word-wrapped.
+    All lines share one height (that of 'Hg' in the font), so text and
+    icons line up the same on every line whatever letters it holds.
+    """
+    svgs = svgs or {}
+    font_obj = _load_font(font_name, font_size)
+    probe_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    ref_box = probe_draw.textbbox((0, 0), "Hg", font=font_obj)
+    line_h = max(1, ref_box[3] - ref_box[1])
+    icon_px = line_h
+
+    rendered_lines: list[Image.Image] = []
+    for line in text.replace("\\n", "\n").split("\n"):
+        pieces: list[tuple[Image.Image, int]] = []
+        x = 0
+        for kind, value, color in _parse_inline_markup(line, color_hex):
+            if kind == "icon":
+                svg = svgs.get(value)
+                if svg is None:
+                    _LOGGER.warning("Inline icon %s could not be loaded; leaving it out", value)
+                    continue
+                try:
+                    icon_img = render_mdi_icon(svg, icon_px, color)
+                except Exception as err:  # noqa: BLE001 - one bad icon must not sink the layout
+                    _LOGGER.warning("Inline icon %s could not be drawn: %s", value, err)
+                    continue
+                pieces.append((icon_img, x))
+                x += icon_px + 1
+                continue
+            if not value:
+                continue
+            width = max(1, round(probe_draw.textlength(value, font=font_obj)))
+            mask = Image.new("L", (width, line_h), 0)
+            ImageDraw.Draw(mask).text((-ref_box[0], -ref_box[1]), value, font=font_obj, fill=255)
+            mask = mask.point(lambda p: 255 if p >= 128 else 0)
+            run = Image.new("RGBA", (width, line_h), (0, 0, 0, 0))
+            run.paste(Image.new("RGBA", (width, line_h), hex_to_rgb(color) + (255,)), (0, 0), mask=mask)
+            pieces.append((run, x))
+            x += width
+        line_img = Image.new("RGBA", (max(1, x), line_h), (0, 0, 0, 0))
+        for piece, px in pieces:
+            line_img.paste(piece, (px, 0), mask=piece)
+        rendered_lines.append(line_img)
+
+    text_w = max(img.width for img in rendered_lines)
+    text_h = line_h * len(rendered_lines) + line_spacing * (len(rendered_lines) - 1)
+    img = Image.new("RGBA", (text_w, text_h), (0, 0, 0, 0))
+    y = 0
+    for line_img in rendered_lines:
+        if align == "right":
+            lx = text_w - line_img.width
+        elif align == "center":
+            lx = (text_w - line_img.width) // 2
+        else:
+            lx = 0
+        img.paste(line_img, (lx, y), mask=line_img)
+        y += line_h + line_spacing
+    return img
+
+
 def _build_base_canvas(
     canvas_width: int,
     canvas_height: int,
@@ -300,6 +424,7 @@ def _prepare_text_item(
     item: dict,
     scroll_step: int,
     scroll_gap: int,
+    svgs: dict[str, str] | None = None,
 ) -> dict:
     """Render one text item and decide whether it needs to scroll.
 
@@ -323,6 +448,11 @@ def _prepare_text_item(
         scroll_step: Pixels moved per animation frame (shared by all
             scrolling items, so their loops can be kept in sync).
         scroll_gap: Blank pixels between loop passes (shared).
+        svgs: MDI icon markup by 'mdi:name', for inline [mdi:name] icons.
+
+    Text holding inline markup ([#rrggbb]...[/] colour tags or
+    [mdi:name] icons) goes through render_rich_text and is not
+    word-wrapped.
 
     Returns:
         A prepared dict ready for static pasting or frame-by-frame scrolling.
@@ -351,10 +481,17 @@ def _prepare_text_item(
     else:
         wrap_avail = scroll_avail
 
-    natural_img = render_text_element(
-        item["text"], size, font, color_hex, max_width=None,
-        line_spacing=line_spacing, align=align,
-    )
+    rich = has_inline_markup(item["text"])
+    if rich:
+        natural_img = render_rich_text(
+            item["text"], size, font, color_hex, svgs=svgs,
+            line_spacing=line_spacing, align=align,
+        )
+    else:
+        natural_img = render_text_element(
+            item["text"], size, font, color_hex, max_width=None,
+            line_spacing=line_spacing, align=align,
+        )
 
     if scroll and scroll_mode == "bounce" and natural_img.width > scroll_avail:
         # Back and forth: slide until the text's right edge reaches the end
@@ -383,10 +520,13 @@ def _prepare_text_item(
             "blink_interval_ms": blink_interval_ms,
         }
 
-    static_img = render_text_element(
-        item["text"], size, font, color_hex,
-        max_width=(wrap_avail if wrap else None), line_spacing=line_spacing, align=align,
-    )
+    if rich:
+        static_img = natural_img
+    else:
+        static_img = render_text_element(
+            item["text"], size, font, color_hex,
+            max_width=(wrap_avail if wrap else None), line_spacing=line_spacing, align=align,
+        )
 
     if align == "right":
         paste_x = x - static_img.width
@@ -460,6 +600,15 @@ async def build_layout_media(
         name = item["icon"]
         if name not in svgs:
             svgs[name] = await fetch_mdi_svg(name, session)
+    for text_item in texts or []:
+        for name in inline_icon_names(text_item.get("text", "")):
+            if name in svgs:
+                continue
+            try:
+                svgs[name] = await fetch_mdi_svg(name, session)
+            except ValueError as err:
+                # A typo in one inline icon should not cost the whole layout.
+                _LOGGER.warning("Inline icon %s skipped: %s", name, err)
 
     return await asyncio.to_thread(
         _render_layout_media,
@@ -516,7 +665,8 @@ def _render_layout_media(
             text (required), x, y, size, font, color_hex, wrap, scroll,
             scroll_mode ('loop'/'bounce'), line_spacing, align
             ('left'/'right'/'center'), blink, blink_interval_ms (all
-            optional). Extra items beyond the
+            optional). The text itself may hold inline [#rrggbb]...[/]
+            colour tags and [mdi:name] icons. Extra items beyond the
             limit are ignored (with a warning).
         scroll_step: Pixels moved per animation frame, shared by every
             scrolling text (keeps them moving at the same rate so their
@@ -544,7 +694,7 @@ def _render_layout_media(
         texts = texts[:MAX_TEXT_ELEMENTS]
 
     prepared = [
-        _prepare_text_item(canvas_width, item, scroll_step, scroll_gap)
+        _prepare_text_item(canvas_width, item, scroll_step, scroll_gap, svgs)
         for item in texts
     ]
 
