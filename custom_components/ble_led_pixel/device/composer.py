@@ -236,6 +236,11 @@ INLINE_TOKEN_RE = re.compile(
 )
 
 
+# Alpha at or above which a pixel of an inline icon is drawn (fully); below
+# it the pixel stays empty.
+INLINE_ICON_ALPHA_THRESHOLD = 96
+
+
 def has_inline_markup(text: str) -> bool:
     """Whether a layout text uses inline colour tags or inline MDI icons."""
     return bool(INLINE_TOKEN_RE.search(text or ""))
@@ -317,6 +322,12 @@ def render_rich_text(
                 except Exception as err:  # noqa: BLE001 - one bad icon must not sink the layout
                     _LOGGER.warning("Inline icon %s could not be drawn: %s", value, err)
                     continue
+                # Crisp pixels, like the text: at line height an icon is a
+                # handful of pixels, and its antialiased edge would otherwise
+                # fade to near-black once composed onto the frame.
+                icon_img.putalpha(icon_img.getchannel("A").point(
+                    lambda a: 255 if a >= INLINE_ICON_ALPHA_THRESHOLD else 0
+                ))
                 pieces.append((icon_img, x))
                 x += icon_px + 1
                 continue
@@ -332,7 +343,7 @@ def render_rich_text(
             x += width
         line_img = Image.new("RGBA", (max(1, x), line_h), (0, 0, 0, 0))
         for piece, px in pieces:
-            line_img.paste(piece, (px, 0), mask=piece)
+            line_img.alpha_composite(piece, (px, 0))
         rendered_lines.append(line_img)
 
     text_w = max(img.width for img in rendered_lines)
@@ -346,7 +357,7 @@ def render_rich_text(
             lx = (text_w - line_img.width) // 2
         else:
             lx = 0
-        img.paste(line_img, (lx, y), mask=line_img)
+        img.alpha_composite(line_img, (lx, y))
         y += line_h + line_spacing
     return img
 

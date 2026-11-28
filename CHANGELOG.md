@@ -613,8 +613,9 @@ out is easy and undoing it needs physical access to the power supply.
   parts with `[#rrggbb]...[/]` (tags nest) and hold icons as `[mdi:name]`,
   drawn as tall as the line in the colour active there, with a one-pixel gap
   after them. Works for static, looping and bouncing text. `send_text` keeps
-  its own tags, but the panel drops per-character colours while it scrolls;
-  this gives coloured, scrolling text with icons. Inline icons are fetched
+  its own tags, but pypixelcolor drops them for variable-width fonts (most
+  bundled fonts) and it has no MDI icons; this gives coloured, scrolling
+  text with icons in any bundled font. Inline icons are fetched
   like the layout's own icons; one that cannot be found is left out with a
   warning. Text with inline markup is not word-wrapped.
 

@@ -571,7 +571,7 @@ Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scrol
 
 Hin- und herlaufende Bereiche wenden gleichzeitig, so ist jede Animation genau ein sauberes Hin und Zurück.
 
-Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text — anders als bei `send_text`, dessen Farben pro Zeichen das Panel während seines eigenen Scroll-Effekts verwirft:
+Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. `send_text` hat eigene Farbmarkierungen, aber pypixelcolor verwirft sie bei Schriften mit variabler Breite (die meisten mitgelieferten) und kann keine MDI-Icons zeigen:
 
 ```yaml
 texts:

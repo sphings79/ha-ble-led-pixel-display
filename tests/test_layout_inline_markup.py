@@ -118,3 +118,16 @@ def test_rich_text_scrolls_and_bounces():
             2, 16, {"mdi:sq": SQUARE_SVG},
         )
         assert item["mode"] == ("scroll" if mode == "loop" else "bounce")
+
+
+def test_inline_icons_are_drawn_with_crisp_pixels(monkeypatch):
+    def soft(svg_markup, icon_size_px, color_hex="ffffff"):
+        img = Image.new("RGBA", (icon_size_px, icon_size_px), (0, 255, 0, 0))
+        img.putpixel((1, 1), (0, 255, 0, 200))  # strong edge pixel: kept, fully
+        img.putpixel((2, 2), (0, 255, 0, 40))   # faint edge pixel: dropped
+        return img
+
+    monkeypatch.setattr(composer, "render_mdi_icon", soft)
+    img = composer.render_rich_text("[mdi:x]", 11, "Micro5", svgs={"mdi:x": "<svg/>"})
+    assert img.getpixel((1, 1))[3] == 255
+    assert img.getpixel((2, 2))[3] == 0
