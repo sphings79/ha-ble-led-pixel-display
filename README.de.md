@@ -547,6 +547,43 @@ Icons werden bei Bedarf geladen, jeder MDI-Name funktioniert also, ohne den Icon
 
 `send_layout` setzt bis zu vier Icons, ein Bild und vier unabhängige Textbereiche zusammen, jeweils mit eigener Position, Farbe, Ausrichtung und optionalem Scrollen oder Blinken.
 
+Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scroll_mode: bounce` gleitet er stattdessen bis zu seinem Ende, pausiert eine Sekunde und gleitet zurück. Zeilen, die passen, bleiben stehen – praktisch für Songtitel und Interpreten:
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_frame_ms: 160
+    texts:
+      - text: "{{ state_attr('media_player.spotify', 'media_title') }}"
+        y: 0
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+      - text: "{{ state_attr('media_player.spotify', 'media_artist') }}"
+        y: 7
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+```
+
+Hin- und herlaufende Bereiche wenden gleichzeitig, so endet jede Animation dort, wo sie beginnt. Ein Text, der zu lang für die Grenze von 240 Frames ist, läuft schneller als `scroll_step`.
+
+Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. `send_text` hat eigene Farbmarkierungen, aber pypixelcolor verwirft sie bei Schriften mit variabler Breite (die meisten mitgelieferten) und kann keine MDI-Icons zeigen:
+
+```yaml
+texts:
+  - text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+    font: Micro5
+    size: 11
+    y: 5
+    scroll: true
+```
+
+Text mit solchen Markierungen wird nicht umgebrochen; `\n` bricht weiterhin Zeilen.
+
 ### Lauftext, vom Gerät gerendert
 
 ```yaml

@@ -69,6 +69,7 @@ TEXT_ITEM_SCHEMA = vol.Schema({
     vol.Optional("wrap", default=True): cv.boolean,
     vol.Optional("align", default="left"): vol.In(["left", "right", "center"]),
     vol.Optional("scroll", default=False): cv.boolean,
+    vol.Optional("scroll_mode", default="loop"): vol.In(["loop", "bounce"]),
     vol.Optional("line_spacing", default=1): vol.Coerce(int),
     vol.Optional("blink", default=False): cv.boolean,
     vol.Optional("blink_interval_ms", default=500): vol.All(

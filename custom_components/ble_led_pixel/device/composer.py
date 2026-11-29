@@ -21,6 +21,7 @@ import asyncio
 import io
 import logging
 import math
+import re
 
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont
@@ -44,6 +45,9 @@ MAX_ICON_ELEMENTS = 4
 # Hard cap on generated frames, in case multiple independently-looping
 # scroll/blink cycles have a combined length (LCM) that would otherwise be huge
 MAX_ANIMATION_FRAMES = 240
+# How long a back-and-forth (scroll_mode: bounce) text rests at each end
+# before turning around.
+BOUNCE_PAUSE_MS = 1000
 
 
 def _lcm(a: int, b: int) -> int:
@@ -224,6 +228,173 @@ def render_text_element(
     return img
 
 
+# Inline markup inside send_layout texts:
+#   [#rrggbb]...[/]   colour the enclosed characters (tags nest)
+#   [mdi:name]        an MDI icon, line height, in the colour active there
+INLINE_TOKEN_RE = re.compile(
+    r"\[#([0-9a-fA-F]{6})\]|(\[/\])|\[mdi:([a-z0-9][a-z0-9-]*)\]", re.IGNORECASE
+)
+
+
+# Alpha at or above which a pixel of an inline icon is drawn (fully); below
+# it the pixel stays empty.
+INLINE_ICON_ALPHA_THRESHOLD = 96
+
+
+def has_inline_markup(text: str) -> bool:
+    """Whether a layout text uses inline colour tags or inline MDI icons."""
+    return bool(INLINE_TOKEN_RE.search(text or ""))
+
+
+def inline_icon_names(text: str) -> list[str]:
+    """The MDI icon names used inline in a layout text, as 'mdi:name'."""
+    return [f"mdi:{m.group(3).lower()}" for m in INLINE_TOKEN_RE.finditer(text or "") if m.group(3)]
+
+
+def _parse_inline_markup(line: str, default_color: str) -> list[tuple[str, str, str]]:
+    """Split one line into ('text' | 'icon', value, colour_hex) runs."""
+    runs: list[tuple[str, str, str]] = []
+    stack = [default_color.lstrip("#").lower()]
+    last = 0
+    for match in INLINE_TOKEN_RE.finditer(line):
+        if match.start() > last:
+            runs.append(("text", line[last:match.start()], stack[-1]))
+        color, close, icon = match.groups()
+        if color is not None:
+            stack.append(color.lower())
+        elif close is not None:
+            if len(stack) > 1:
+                stack.pop()
+        else:
+            runs.append(("icon", f"mdi:{icon.lower()}", stack[-1]))
+        last = match.end()
+    if last < len(line):
+        runs.append(("text", line[last:], stack[-1]))
+    return runs
+
+
+def _load_font(font_name: str | None, font_size: float):
+    """The layout font object for a bundled font name and size."""
+    font_path = get_font_path(font_name or DEFAULT_SMALL_FONT)
+    if font_path is not None:
+        return ImageFont.truetype(str(font_path), size=max(1, round(font_size)))
+    _LOGGER.warning("Font '%s' not found, falling back to PIL default", font_name)
+    return ImageFont.load_default()
+
+
+def render_rich_text(
+    text: str,
+    font_size: float = DEFAULT_SMALL_FONT_SIZE,
+    font_name: str | None = None,
+    color_hex: str = "ffffff",
+    svgs: dict[str, str] | None = None,
+    line_spacing: int = 1,
+    align: str = "left",
+) -> Image.Image:
+    """Render text with inline colour tags and inline MDI icons.
+
+    Like render_text_element, but every run of characters gets its own
+    colour and [mdi:name] tokens become icons as tall as the line, drawn in
+    the colour active at that point, with a one-pixel gap after them. Lines
+    break only at '\\n' - text with inline markup is never word-wrapped.
+    All lines share one height and baseline: that of 'Hg' in the font,
+    extended where any character of the text reaches further up or down
+    (umlauts, accents, brackets), so nothing is cut off. Icons are as tall
+    as 'Hg'.
+    """
+    svgs = svgs or {}
+    font_obj = _load_font(font_name, font_size)
+    probe_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    ref_box = probe_draw.textbbox((0, 0), "Hg", font=font_obj)
+    icon_px = max(1, ref_box[3] - ref_box[1])
+
+    parsed = [
+        _parse_inline_markup(line, color_hex)
+        for line in text.replace("\\n", "\n").split("\n")
+    ]
+
+    # Vertical extent shared by all lines.
+    top, bottom = ref_box[1], ref_box[1] + icon_px
+    for runs in parsed:
+        for kind, value, _color in runs:
+            if kind == "text" and value.strip():
+                box = probe_draw.textbbox((0, 0), value, font=font_obj)
+                top, bottom = min(top, box[1]), max(bottom, box[3])
+    line_h = bottom - top
+
+    rendered_lines: list[Image.Image] = []
+    for runs in parsed:
+        # First pass: place every run and find how far its ink reaches.
+        pieces: list[tuple[str, object, str, int]] = []
+        x = 0
+        ink_left = ink_right = 0
+        for kind, value, color in runs:
+            if kind == "icon":
+                svg = svgs.get(value)
+                if svg is None:
+                    _LOGGER.warning("Inline icon %s could not be loaded; leaving it out", value)
+                    continue
+                try:
+                    icon_img = render_mdi_icon(svg, icon_px, color)
+                except Exception as err:  # noqa: BLE001 - one bad icon must not sink the layout
+                    _LOGGER.warning("Inline icon %s could not be drawn: %s", value, err)
+                    continue
+                # Crisp pixels in exactly the run's colour, like the text: at
+                # line height an icon is a handful of pixels, and its
+                # antialiased edge would otherwise fade to near-black once
+                # composed onto the frame, or come out in off shades of the
+                # colour.
+                solid = Image.new("RGBA", icon_img.size, hex_to_rgb(color) + (255,))
+                solid.putalpha(icon_img.getchannel("A").point(
+                    lambda a: 255 if a >= INLINE_ICON_ALPHA_THRESHOLD else 0
+                ))
+                pieces.append((kind, solid, color, x))
+                ink_right = max(ink_right, x + icon_px)
+                x += icon_px + 1
+                continue
+            if value.strip():
+                box = probe_draw.textbbox((0, 0), value, font=font_obj)
+                # Like render_text_element, a line starts at its first ink
+                # rather than at the font's side bearing.
+                if not pieces:
+                    x = -box[0]
+                ink_left = min(ink_left, x + box[0])
+                ink_right = max(ink_right, x + box[2])
+            pieces.append((kind, value, color, x))
+            x += max(1, round(probe_draw.textlength(value, font=font_obj)))
+
+        # Second pass: draw on one canvas, so a character reaching into its
+        # neighbour's space is not cut at the run boundary.
+        shift = -ink_left
+        line_w = max(1, x + shift, ink_right + shift)
+        line_img = Image.new("RGBA", (line_w, line_h), (0, 0, 0, 0))
+        for kind, value, color, px in pieces:
+            if kind == "icon":
+                line_img.alpha_composite(value, (px + shift, ref_box[1] - top))
+                continue
+            mask = Image.new("L", (line_w, line_h), 0)
+            ImageDraw.Draw(mask).text((px + shift, -top), value, font=font_obj, fill=255)
+            mask = mask.point(lambda p: 255 if p >= 128 else 0)
+            solid = Image.new("RGBA", (line_w, line_h), hex_to_rgb(color) + (255,))
+            line_img.paste(solid, (0, 0), mask=mask)
+        rendered_lines.append(line_img)
+
+    text_w = max(img.width for img in rendered_lines)
+    text_h = line_h * len(rendered_lines) + line_spacing * (len(rendered_lines) - 1)
+    img = Image.new("RGBA", (text_w, text_h), (0, 0, 0, 0))
+    y = 0
+    for line_img in rendered_lines:
+        if align == "right":
+            lx = text_w - line_img.width
+        elif align == "center":
+            lx = (text_w - line_img.width) // 2
+        else:
+            lx = 0
+        img.alpha_composite(line_img, (lx, y))
+        y += line_h + line_spacing
+    return img
+
+
 def _build_base_canvas(
     canvas_width: int,
     canvas_height: int,
@@ -297,6 +468,7 @@ def _prepare_text_item(
     item: dict,
     scroll_step: int,
     scroll_gap: int,
+    svgs: dict[str, str] | None = None,
 ) -> dict:
     """Render one text item and decide whether it needs to scroll.
 
@@ -312,11 +484,19 @@ def _prepare_text_item(
         canvas_width: Device width, used to compute available space for
             wrapping/scrolling.
         item: Dict with keys 'text' (required), 'x', 'y', 'size', 'font',
-            'color_hex', 'wrap', 'scroll', 'line_spacing', 'align',
-            'blink', 'blink_interval_ms' (all optional).
+            'color_hex', 'wrap', 'scroll', 'scroll_mode', 'line_spacing',
+            'align', 'blink', 'blink_interval_ms' (all optional).
+            scroll_mode is 'loop' (default: the text runs through and
+            wraps around) or 'bounce' (the text slides to its end, rests,
+            and slides back).
         scroll_step: Pixels moved per animation frame (shared by all
             scrolling items, so their loops can be kept in sync).
         scroll_gap: Blank pixels between loop passes (shared).
+        svgs: MDI icon markup by 'mdi:name', for inline [mdi:name] icons.
+
+    Text holding inline markup ([#rrggbb]...[/] colour tags or
+    [mdi:name] icons) goes through render_rich_text and is not
+    word-wrapped.
 
     Returns:
         A prepared dict ready for static pasting or frame-by-frame scrolling.
@@ -328,6 +508,7 @@ def _prepare_text_item(
     color_hex = item.get("color_hex", "ffffff")
     wrap = item.get("wrap", True)
     scroll = item.get("scroll", False)
+    scroll_mode = item.get("scroll_mode", "loop")
     line_spacing = int(item.get("line_spacing", 1))
     align = item.get("align", "left")
     blink = bool(item.get("blink", False))
@@ -344,10 +525,31 @@ def _prepare_text_item(
     else:
         wrap_avail = scroll_avail
 
-    natural_img = render_text_element(
-        item["text"], size, font, color_hex, max_width=None,
-        line_spacing=line_spacing, align=align,
-    )
+    rich = has_inline_markup(item["text"])
+    if rich:
+        natural_img = render_rich_text(
+            item["text"], size, font, color_hex, svgs=svgs,
+            line_spacing=line_spacing, align=align,
+        )
+    else:
+        natural_img = render_text_element(
+            item["text"], size, font, color_hex, max_width=None,
+            line_spacing=line_spacing, align=align,
+        )
+
+    if scroll and scroll_mode == "bounce" and natural_img.width > scroll_avail:
+        # Back and forth: slide until the text's right edge reaches the end
+        # of the available space, rest, slide back. The cycle length (and
+        # the rest at each end) is settled in _render_layout_media, so every
+        # bouncing text turns around at the same moment.
+        overflow = natural_img.width - scroll_avail
+        return {
+            "mode": "bounce", "x": x, "y": y, "avail": scroll_avail,
+            "img": natural_img, "overflow": overflow,
+            "moves": max(1, math.ceil(overflow / max(1, scroll_step))),
+            "h": natural_img.height, "blink": blink,
+            "blink_interval_ms": blink_interval_ms,
+        }
 
     if scroll and natural_img.width > scroll_avail:
         strip_w = natural_img.width + scroll_gap
@@ -362,10 +564,13 @@ def _prepare_text_item(
             "blink_interval_ms": blink_interval_ms,
         }
 
-    static_img = render_text_element(
-        item["text"], size, font, color_hex,
-        max_width=(wrap_avail if wrap else None), line_spacing=line_spacing, align=align,
-    )
+    if rich:
+        static_img = natural_img
+    else:
+        static_img = render_text_element(
+            item["text"], size, font, color_hex,
+            max_width=(wrap_avail if wrap else None), line_spacing=line_spacing, align=align,
+        )
 
     if align == "right":
         paste_x = x - static_img.width
@@ -390,6 +595,60 @@ def _is_blink_visible(k: int, blink_interval_ms: int, frame_ms: int) -> bool:
     """Whether a blinking item is in its 'on' state at frame k."""
     frames_per_state = max(1, round(blink_interval_ms / max(1, frame_ms)))
     return (k // frames_per_state) % 2 == 0
+
+
+def _bounce_offset(k: int, item: dict, scroll_step: int) -> int:
+    """Horizontal crop offset of a bouncing text at frame k.
+
+    One cycle of item["n_steps"] frames: rest at the start, slide to the
+    end, rest at the end, slide back. The rests last item["hold"] frames
+    plus the frame on which the text arrives.
+    """
+    t = k % item["n_steps"]
+    half = item["n_steps"] // 2
+    if t < half:
+        pos = max(0, t - item["hold"] + 1)
+    else:
+        pos = max(0, item["moves"] - max(0, t - half - item["hold"] + 1))
+    return min(item["overflow"], pos * scroll_step)
+
+
+def _fit_bounce_items(items: list[dict], scroll_step: int, scroll_frame_ms: int) -> int:
+    """Settle the shared bounce cycle; returns its length in frames.
+
+    The cycle has to fit into MAX_ANIMATION_FRAMES, otherwise the animation
+    would jump back mid-travel. A text too long for that moves in bigger
+    steps than scroll_step. Sets 'step' and 'moves' on every item.
+    """
+    max_half = MAX_ANIMATION_FRAMES // 2
+    hold = min(max_half - 1, max(1, round(BOUNCE_PAUSE_MS / max(1, scroll_frame_ms))))
+    max_moves = max_half - hold
+    for item in items:
+        item["step"] = max(1, scroll_step)
+        if item["moves"] > max_moves:
+            item["step"] = math.ceil(item["overflow"] / max_moves)
+            item["moves"] = math.ceil(item["overflow"] / item["step"])
+            _LOGGER.warning(
+                "Bouncing text is too long for %d frames; moving it %d pixels per frame",
+                MAX_ANIMATION_FRAMES, item["step"],
+            )
+    return 2 * (max(item["moves"] for item in items) + hold)
+
+
+def _bounce_frame(k: int, total_frames: int, cycle: int, item: dict) -> int:
+    """Crop offset of a bouncing text at frame k of the whole animation.
+
+    The animation holds a whole number of back-and-forth passes, so it
+    always ends where it starts. If its length is no multiple of the shared
+    cycle, the passes are stretched evenly by resting longer.
+    """
+    passes = max(1, total_frames // cycle)
+    index = k * passes // total_frames
+    start = -(-index * total_frames // passes)
+    end = -(-(index + 1) * total_frames // passes)
+    length = end - start
+    stretched = {**item, "n_steps": length, "hold": length // 2 - item["moves"]}
+    return _bounce_offset(k - start, stretched, item["step"])
 
 
 async def build_layout_media(
@@ -423,6 +682,15 @@ async def build_layout_media(
         name = item["icon"]
         if name not in svgs:
             svgs[name] = await fetch_mdi_svg(name, session)
+    for text_item in texts or []:
+        for name in inline_icon_names(text_item.get("text", "")):
+            if name in svgs:
+                continue
+            try:
+                svgs[name] = await fetch_mdi_svg(name, session)
+            except ValueError as err:
+                # A typo in one inline icon should not cost the whole layout.
+                _LOGGER.warning("Inline icon %s skipped: %s", name, err)
 
     return await asyncio.to_thread(
         _render_layout_media,
@@ -477,8 +745,10 @@ def _render_layout_media(
         image_height: If given, resize the image to this height.
         texts: List of up to MAX_TEXT_ELEMENTS dicts, each with:
             text (required), x, y, size, font, color_hex, wrap, scroll,
-            line_spacing, align ('left'/'right'/'center'), blink,
-            blink_interval_ms (all optional). Extra items beyond the
+            scroll_mode ('loop'/'bounce'), line_spacing, align
+            ('left'/'right'/'center'), blink, blink_interval_ms (all
+            optional). The text itself may hold inline [#rrggbb]...[/]
+            colour tags and [mdi:name] icons. Extra items beyond the
             limit are ignored (with a warning).
         scroll_step: Pixels moved per animation frame, shared by every
             scrolling text (keeps them moving at the same rate so their
@@ -506,11 +776,21 @@ def _render_layout_media(
         texts = texts[:MAX_TEXT_ELEMENTS]
 
     prepared = [
-        _prepare_text_item(canvas_width, item, scroll_step, scroll_gap)
+        _prepare_text_item(canvas_width, item, scroll_step, scroll_gap, svgs)
         for item in texts
     ]
 
-    scrolling = [p for p in prepared if p["mode"] == "scroll"]
+    # Bouncing texts share one cycle, sized for the one with the furthest
+    # to travel, so they all turn around together and the GIF loops cleanly.
+    # Shorter travellers simply rest a little longer at each end.
+    bouncing = [p for p in prepared if p["mode"] == "bounce"]
+    bounce_cycle = 0
+    if bouncing:
+        bounce_cycle = _fit_bounce_items(bouncing, scroll_step, scroll_frame_ms)
+        for p in bouncing:
+            p["n_steps"] = bounce_cycle
+
+    scrolling = [p for p in prepared if p["mode"] in ("scroll", "bounce")]
     any_blink_text = any(p["blink"] for p in prepared)
     needs_animation = bool(scrolling) or any_blink_text or bool(blinking_icons)
 
@@ -538,6 +818,16 @@ def _render_layout_media(
             total_frames, MAX_ANIMATION_FRAMES,
         )
         total_frames = MAX_ANIMATION_FRAMES
+        if bouncing:
+            # Rather end on a full pass of the longest looping text, if that
+            # leaves room for at least one back-and-forth.
+            longest_loop = max(
+                (p["n_steps"] for p in prepared if p["mode"] == "scroll"), default=0,
+            )
+            if longest_loop:
+                whole = MAX_ANIMATION_FRAMES // longest_loop * longest_loop
+                if whole >= bounce_cycle:
+                    total_frames = whole
 
     frames = []
     for k in range(total_frames):
@@ -552,6 +842,10 @@ def _render_layout_media(
                 continue
             if item["mode"] == "static":
                 frame.paste(item["img"], (item["x"], item["y"]), mask=item["img"])
+            elif item["mode"] == "bounce":
+                offset = _bounce_frame(k, total_frames, bounce_cycle, item)
+                window = item["img"].crop((offset, 0, offset + item["avail"], item["h"]))
+                frame.paste(window, (item["x"], item["y"]), mask=window)
             else:
                 offset = (k * scroll_step) % item["strip_w"]
                 window = item["strip"].crop((offset, 0, offset + item["avail"], item["h"]))

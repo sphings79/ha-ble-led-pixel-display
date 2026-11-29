@@ -81,7 +81,7 @@ async def fetch_mdi_svg(icon: str, session: aiohttp.ClientSession) -> str:
                     f"MDI icon '{slug}' not found (HTTP {resp.status}) at {url}"
                 )
             return await resp.text()
-    except aiohttp.ClientError as err:
+    except (aiohttp.ClientError, TimeoutError) as err:
         raise ValueError(f"Failed to download MDI icon '{slug}' from {url}: {err}") from err
 
 

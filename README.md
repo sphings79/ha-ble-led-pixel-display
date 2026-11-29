@@ -542,6 +542,43 @@ Icons are fetched on demand, so any MDI name works without shipping the icon set
 
 `send_layout` composes up to four icons, an image and four independent text areas, each with its own position, colour, alignment and optional scrolling or blinking.
 
+A scrolling text area loops by default. Set `scroll_mode: bounce` to have it slide to its end, rest for a second and slide back instead. Lines that fit stay still, so this suits song titles and artist names:
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_frame_ms: 160
+    texts:
+      - text: "{{ state_attr('media_player.spotify', 'media_title') }}"
+        y: 0
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+      - text: "{{ state_attr('media_player.spotify', 'media_artist') }}"
+        y: 7
+        font: Micro5
+        size: 11
+        scroll: true
+        scroll_mode: bounce
+```
+
+Bouncing areas turn around together, so each animation ends where it started. A text too long for the 240-frame limit moves faster than `scroll_step`.
+
+Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike. `send_text` has colour tags of its own, but pypixelcolor drops them for variable-width fonts (most bundled fonts), and it cannot show MDI icons:
+
+```yaml
+texts:
+  - text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+    font: Micro5
+    size: 11
+    y: 5
+    scroll: true
+```
+
+Text with inline markup is not word-wrapped; `\n` still breaks lines.
+
 ### Scrolling text rendered by the device
 
 ```yaml
