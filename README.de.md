@@ -569,7 +569,7 @@ Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scrol
         scroll_mode: bounce
 ```
 
-Hin- und herlaufende Bereiche wenden gleichzeitig, so ist jede Animation genau ein sauberes Hin und Zurück.
+Hin- und herlaufende Bereiche wenden gleichzeitig, so endet jede Animation dort, wo sie beginnt. Ein Text, der zu lang für die Grenze von 240 Frames ist, läuft schneller als `scroll_step`.
 
 Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. `send_text` hat eigene Farbmarkierungen, aber pypixelcolor verwirft sie bei Schriften mit variabler Breite (die meisten mitgelieferten) und kann keine MDI-Icons zeigen:
 

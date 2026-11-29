@@ -297,21 +297,38 @@ def render_rich_text(
     colour and [mdi:name] tokens become icons as tall as the line, drawn in
     the colour active at that point, with a one-pixel gap after them. Lines
     break only at '\\n' - text with inline markup is never word-wrapped.
-    All lines share one height (that of 'Hg' in the font), so text and
-    icons line up the same on every line whatever letters it holds.
+    All lines share one height and baseline: that of 'Hg' in the font,
+    extended where any character of the text reaches further up or down
+    (umlauts, accents, brackets), so nothing is cut off. Icons are as tall
+    as 'Hg'.
     """
     svgs = svgs or {}
     font_obj = _load_font(font_name, font_size)
     probe_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     ref_box = probe_draw.textbbox((0, 0), "Hg", font=font_obj)
-    line_h = max(1, ref_box[3] - ref_box[1])
-    icon_px = line_h
+    icon_px = max(1, ref_box[3] - ref_box[1])
+
+    parsed = [
+        _parse_inline_markup(line, color_hex)
+        for line in text.replace("\\n", "\n").split("\n")
+    ]
+
+    # Vertical extent shared by all lines.
+    top, bottom = ref_box[1], ref_box[1] + icon_px
+    for runs in parsed:
+        for kind, value, _color in runs:
+            if kind == "text" and value.strip():
+                box = probe_draw.textbbox((0, 0), value, font=font_obj)
+                top, bottom = min(top, box[1]), max(bottom, box[3])
+    line_h = bottom - top
 
     rendered_lines: list[Image.Image] = []
-    for line in text.replace("\\n", "\n").split("\n"):
-        pieces: list[tuple[Image.Image, int]] = []
+    for runs in parsed:
+        # First pass: place every run and find how far its ink reaches.
+        pieces: list[tuple[str, object, str, int]] = []
         x = 0
-        for kind, value, color in _parse_inline_markup(line, color_hex):
+        ink_left = ink_right = 0
+        for kind, value, color in runs:
             if kind == "icon":
                 svg = svgs.get(value)
                 if svg is None:
@@ -331,23 +348,35 @@ def render_rich_text(
                 solid.putalpha(icon_img.getchannel("A").point(
                     lambda a: 255 if a >= INLINE_ICON_ALPHA_THRESHOLD else 0
                 ))
-                icon_img = solid
-                pieces.append((icon_img, x))
+                pieces.append((kind, solid, color, x))
+                ink_right = max(ink_right, x + icon_px)
                 x += icon_px + 1
                 continue
-            if not value:
+            if value.strip():
+                box = probe_draw.textbbox((0, 0), value, font=font_obj)
+                # Like render_text_element, a line starts at its first ink
+                # rather than at the font's side bearing.
+                if not pieces:
+                    x = -box[0]
+                ink_left = min(ink_left, x + box[0])
+                ink_right = max(ink_right, x + box[2])
+            pieces.append((kind, value, color, x))
+            x += max(1, round(probe_draw.textlength(value, font=font_obj)))
+
+        # Second pass: draw on one canvas, so a character reaching into its
+        # neighbour's space is not cut at the run boundary.
+        shift = -ink_left
+        line_w = max(1, x + shift, ink_right + shift)
+        line_img = Image.new("RGBA", (line_w, line_h), (0, 0, 0, 0))
+        for kind, value, color, px in pieces:
+            if kind == "icon":
+                line_img.alpha_composite(value, (px + shift, ref_box[1] - top))
                 continue
-            width = max(1, round(probe_draw.textlength(value, font=font_obj)))
-            mask = Image.new("L", (width, line_h), 0)
-            ImageDraw.Draw(mask).text((-ref_box[0], -ref_box[1]), value, font=font_obj, fill=255)
+            mask = Image.new("L", (line_w, line_h), 0)
+            ImageDraw.Draw(mask).text((px + shift, -top), value, font=font_obj, fill=255)
             mask = mask.point(lambda p: 255 if p >= 128 else 0)
-            run = Image.new("RGBA", (width, line_h), (0, 0, 0, 0))
-            run.paste(Image.new("RGBA", (width, line_h), hex_to_rgb(color) + (255,)), (0, 0), mask=mask)
-            pieces.append((run, x))
-            x += width
-        line_img = Image.new("RGBA", (max(1, x), line_h), (0, 0, 0, 0))
-        for piece, px in pieces:
-            line_img.alpha_composite(piece, (px, 0))
+            solid = Image.new("RGBA", (line_w, line_h), hex_to_rgb(color) + (255,))
+            line_img.paste(solid, (0, 0), mask=mask)
         rendered_lines.append(line_img)
 
     text_w = max(img.width for img in rendered_lines)
@@ -584,6 +613,44 @@ def _bounce_offset(k: int, item: dict, scroll_step: int) -> int:
     return min(item["overflow"], pos * scroll_step)
 
 
+def _fit_bounce_items(items: list[dict], scroll_step: int, scroll_frame_ms: int) -> int:
+    """Settle the shared bounce cycle; returns its length in frames.
+
+    The cycle has to fit into MAX_ANIMATION_FRAMES, otherwise the animation
+    would jump back mid-travel. A text too long for that moves in bigger
+    steps than scroll_step. Sets 'step' and 'moves' on every item.
+    """
+    max_half = MAX_ANIMATION_FRAMES // 2
+    hold = min(max_half - 1, max(1, round(BOUNCE_PAUSE_MS / max(1, scroll_frame_ms))))
+    max_moves = max_half - hold
+    for item in items:
+        item["step"] = max(1, scroll_step)
+        if item["moves"] > max_moves:
+            item["step"] = math.ceil(item["overflow"] / max_moves)
+            item["moves"] = math.ceil(item["overflow"] / item["step"])
+            _LOGGER.warning(
+                "Bouncing text is too long for %d frames; moving it %d pixels per frame",
+                MAX_ANIMATION_FRAMES, item["step"],
+            )
+    return 2 * (max(item["moves"] for item in items) + hold)
+
+
+def _bounce_frame(k: int, total_frames: int, cycle: int, item: dict) -> int:
+    """Crop offset of a bouncing text at frame k of the whole animation.
+
+    The animation holds a whole number of back-and-forth passes, so it
+    always ends where it starts. If its length is no multiple of the shared
+    cycle, the passes are stretched evenly by resting longer.
+    """
+    passes = max(1, total_frames // cycle)
+    index = k * passes // total_frames
+    start = -(-index * total_frames // passes)
+    end = -(-(index + 1) * total_frames // passes)
+    length = end - start
+    stretched = {**item, "n_steps": length, "hold": length // 2 - item["moves"]}
+    return _bounce_offset(k - start, stretched, item["step"])
+
+
 async def build_layout_media(
     canvas_width: int,
     canvas_height: int,
@@ -717,12 +784,11 @@ def _render_layout_media(
     # to travel, so they all turn around together and the GIF loops cleanly.
     # Shorter travellers simply rest a little longer at each end.
     bouncing = [p for p in prepared if p["mode"] == "bounce"]
+    bounce_cycle = 0
     if bouncing:
-        hold = max(1, round(BOUNCE_PAUSE_MS / max(1, scroll_frame_ms)))
-        half = max(p["moves"] for p in bouncing) + hold
+        bounce_cycle = _fit_bounce_items(bouncing, scroll_step, scroll_frame_ms)
         for p in bouncing:
-            p["n_steps"] = 2 * half
-            p["hold"] = half - p["moves"]
+            p["n_steps"] = bounce_cycle
 
     scrolling = [p for p in prepared if p["mode"] in ("scroll", "bounce")]
     any_blink_text = any(p["blink"] for p in prepared)
@@ -752,6 +818,16 @@ def _render_layout_media(
             total_frames, MAX_ANIMATION_FRAMES,
         )
         total_frames = MAX_ANIMATION_FRAMES
+        if bouncing:
+            # Rather end on a full pass of the longest looping text, if that
+            # leaves room for at least one back-and-forth.
+            longest_loop = max(
+                (p["n_steps"] for p in prepared if p["mode"] == "scroll"), default=0,
+            )
+            if longest_loop:
+                whole = MAX_ANIMATION_FRAMES // longest_loop * longest_loop
+                if whole >= bounce_cycle:
+                    total_frames = whole
 
     frames = []
     for k in range(total_frames):
@@ -767,7 +843,7 @@ def _render_layout_media(
             if item["mode"] == "static":
                 frame.paste(item["img"], (item["x"], item["y"]), mask=item["img"])
             elif item["mode"] == "bounce":
-                offset = _bounce_offset(k, item, scroll_step)
+                offset = _bounce_frame(k, total_frames, bounce_cycle, item)
                 window = item["img"].crop((offset, 0, offset + item["avail"], item["h"]))
                 frame.paste(window, (item["x"], item["y"]), mask=window)
             else:

@@ -144,3 +144,47 @@ def test_inline_icons_are_drawn_with_crisp_pixels(monkeypatch):
     img = composer.render_rich_text("[mdi:x]", 11, "Micro5", svgs={"mdi:x": "<svg/>"})
     assert img.getpixel((1, 1))[3] == 255
     assert img.getpixel((2, 2))[3] == 0
+
+
+@pytest.mark.parametrize("font,size", [("Micro5", 11), (None, 6), ("VCR_OSD_MONO", 16), ("OpenSans-Light", 14)])
+@pytest.mark.parametrize("text", ["HH", "ÄÖÜ", "É", "(j|)", "pqy,;", "°", "_", "jj"])
+def test_rich_text_cuts_nothing_off(font, size, text):
+    plain = composer.render_text_element(text, size, font)
+    rich = composer.render_rich_text(f"[#ffffff]{text}[/]", size, font)
+
+    def ink(img):
+        alpha = img.getchannel("A")
+        box = alpha.getbbox()  # None: the font has no glyph for it
+        return alpha.crop(box).tobytes() if box else b""
+
+    assert ink(rich) == ink(plain)
+
+
+def test_tall_characters_keep_one_baseline_across_runs_and_lines():
+    img = composer.render_rich_text("[#ff0000]H[/][#00ff00]Ä[/]\\nH", 16, "VCR_OSD_MONO", line_spacing=0)
+
+    def rows(colour, upper):
+        half = img.height // 2
+        ys = [
+            y for y in range(0 if upper else half, half if upper else img.height)
+            for x in range(img.width) if img.getpixel((x, y)) == colour + (255,)
+        ]
+        return min(ys), max(ys)
+
+    assert rows((255, 0, 0), True)[1] == rows((0, 255, 0), True)[1]
+    assert rows((0, 255, 0), True)[0] < rows((255, 0, 0), True)[0]
+
+
+def test_a_timed_out_icon_download_is_a_value_error(monkeypatch):
+    from custom_components.ble_led_pixel.device import mdi_icon
+
+    # The stubbed aiohttp of the test environment takes no arguments.
+    monkeypatch.setattr(mdi_icon.aiohttp, "ClientTimeout", lambda **kwargs: None)
+    monkeypatch.setattr(mdi_icon.aiohttp, "ClientError", OSError, raising=False)
+
+    class Session:
+        def get(self, *args, **kwargs):
+            raise TimeoutError
+
+    with pytest.raises(ValueError):
+        asyncio.run(mdi_icon.fetch_mdi_svg("mdi:train", Session()))

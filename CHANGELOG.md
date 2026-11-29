@@ -609,6 +609,9 @@ out is easy and undoing it needs physical access to the power supply.
   slides to its end, rests for a second and slides back, instead of looping
   round. Bouncing entries share one cycle and turn around together, so the GIF
   loops cleanly. `scroll_mode` defaults to `loop`, the existing behaviour.
+  A text too long for the 240-frame limit moves in bigger steps instead of
+  being cut off mid-way; combined with looping or blinking entries the rests
+  are stretched so the bounce still ends where it started.
 - **Inline colours and MDI icons in `send_layout` texts.** A text can colour
   parts with `[#rrggbb]...[/]` (tags nest) and hold icons as `[mdi:name]`,
   drawn as tall as the line in the colour active there, with a one-pixel gap
@@ -617,7 +620,13 @@ out is easy and undoing it needs physical access to the power supply.
   bundled fonts) and it has no MDI icons; this gives coloured, scrolling
   text with icons in any bundled font. Inline icons are fetched
   like the layout's own icons; one that cannot be found is left out with a
-  warning. Text with inline markup is not word-wrapped.
+  warning. Text with inline markup is not word-wrapped. The markup is also
+  read in the single `text` field.
+
+### Fixed
+
+- **A timed-out icon download** is reported like any other failed download,
+  so a slow inline icon no longer fails the whole layout.
 
 ## [2.5.1] - 2026-11-22
 

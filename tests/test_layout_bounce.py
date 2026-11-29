@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from PIL import Image
 
 from tests import ha_stubs
@@ -93,3 +94,49 @@ def test_two_bouncing_texts_share_one_cycle():
 def test_loop_scrolling_is_unchanged():
     item = composer._prepare_text_item(64, {"text": LONG, "scroll": True}, 2, 16)
     assert item["mode"] == "scroll"
+
+
+def _bounce(text, **extra):
+    return {"text": text, "scroll": True, "scroll_mode": "bounce", **extra}
+
+
+def _offsets(texts, monkeypatch, **kwargs):
+    """The crop offsets of every bouncing text, frame by frame."""
+    seen = []
+    original = composer._bounce_frame
+
+    def record(k, total_frames, cycle, item):
+        offset = original(k, total_frames, cycle, item)
+        seen.append((item["y"], offset, item["overflow"]))
+        return offset
+
+    monkeypatch.setattr(composer, "_bounce_frame", record)
+    _render(texts, **kwargs)
+    rows = {}
+    for y, offset, overflow in seen:
+        rows.setdefault(y, ([], overflow))[0].append(offset)
+    return rows
+
+
+@pytest.mark.parametrize("frame_ms", [20, 80, 1000])
+def test_a_very_long_bounce_text_still_reaches_the_end_and_returns(monkeypatch, frame_ms):
+    rows = _offsets([_bounce(LONG * 6)], monkeypatch, scroll_step=1, scroll_frame_ms=frame_ms)
+    offsets, overflow = rows[0]
+    assert len(offsets) <= composer.MAX_ANIMATION_FRAMES
+    assert max(offsets) == overflow
+    assert offsets[0] == offsets[-1] == 0
+
+
+@pytest.mark.parametrize("other", [
+    {"text": LONG, "y": 8, "scroll": True},
+    {"text": LONG * 6, "y": 8, "scroll": True},
+    {"text": "Hi", "y": 8, "blink": True, "blink_interval_ms": 560},
+])
+def test_bounce_ends_where_it_starts_next_to_loop_or_blink(monkeypatch, other):
+    rows = _offsets([_bounce(LONG), other], monkeypatch)
+    offsets, overflow = rows[0]
+    assert len(offsets) <= composer.MAX_ANIMATION_FRAMES
+    assert max(offsets) == overflow
+    assert offsets[0] == offsets[-1] == 0
+    # never jumps: one frame moves at most one step
+    assert max(abs(a - b) for a, b in zip(offsets, offsets[1:])) <= 2

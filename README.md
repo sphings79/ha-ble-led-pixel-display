@@ -564,7 +564,7 @@ A scrolling text area loops by default. Set `scroll_mode: bounce` to have it sli
         scroll_mode: bounce
 ```
 
-Bouncing areas turn around together, so each animation is one clean back-and-forth.
+Bouncing areas turn around together, so each animation ends where it started. A text too long for the 240-frame limit moves faster than `scroll_step`.
 
 Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike. `send_text` has colour tags of its own, but pypixelcolor drops them for variable-width fonts (most bundled fonts), and it cannot show MDI icons:
 
