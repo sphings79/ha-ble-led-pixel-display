@@ -290,6 +290,7 @@ def render_rich_text(
     svgs: dict[str, str] | None = None,
     line_spacing: int = 1,
     align: str = "left",
+    font: ImageFont.FreeTypeFont | None = None,
 ) -> Image.Image:
     """Render text with inline colour tags and inline MDI icons.
 
@@ -301,9 +302,11 @@ def render_rich_text(
     extended where any character of the text reaches further up or down
     (umlauts, accents, brackets), so nothing is cut off. Icons are as tall
     as 'Hg'.
+    A font object passed as ``font`` is used as is, instead of loading
+    ``font_name`` at ``font_size``.
     """
     svgs = svgs or {}
-    font_obj = _load_font(font_name, font_size)
+    font_obj = font or _load_font(font_name, font_size)
     probe_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     ref_box = probe_draw.textbbox((0, 0), "Hg", font=font_obj)
     icon_px = max(1, ref_box[3] - ref_box[1])

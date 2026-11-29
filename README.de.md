@@ -427,6 +427,19 @@ Drei Dinge sollte man wissen:
 - **Im Modus `textimage` geht das nicht.** Dort wird eine ganze Zeile in eine Graustufenmaske gemalt und danach eingefärbt — es gibt schlicht keine Farbe je Zeichen. Tags werden dort entfernt statt als Markup angezeigt: Der Text erscheint, nur einfarbig.
 - **Bei aktivem Farbverlauf** färbt das Panel den Text selbst. Wie sich das mit Farben je Zeichen verträgt, ist an Hardware nicht geprüft.
 
+`[mdi:name]`-Icons funktionieren hier ebenfalls, in Zeilenhöhe und in der an dieser Stelle aktiven Farbe:
+
+```yaml
+action: ble_led_pixel.send_text
+target:
+  entity_id: text.arbeitszimmer_display
+data:
+  text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+  font: Micro5
+```
+
+pypixelcolor zeichnet Farben je Zeichen nur in Schriften mit fester Breite. Enthält der Text ein Icon oder Farbmarkierungen in einer Schrift mit variabler Breite (die meisten mitgelieferten), rendert die Integration die Zeile selbst — mit demselben Renderer wie `send_layout` — und schickt sie als die eigenen einfarbigen 8- und 16-Pixel-Blöcke des Panels. Das Panel lässt sie weiterhin in seiner eigenen Geschwindigkeit laufen, und der Upload bleibt bei ein bis zwei Kilobyte, wo dieselbe Zeile als laufende `send_layout`-Animation Dutzende Kilobyte groß ist. Jeder Block hat eine Farbe; wo die Farbe wechselt, wird die Lücke davor um einige Pixel breiter oder schmaler, damit die neue Farbe an einer Blockgrenze beginnt. Der Text darf bis zu 255 Blöcke (etwa 2.000 Pixel) brauchen. Reiner Text und Farbmarkierungen in einer Schrift mit fester Breite laufen wie bisher über pypixelcolor.
+
 ## Flackern vermeiden: wie Updates wirklich funktionieren
 
 Das ist der nicht offensichtliche Teil — und er entscheidet darüber, ob das Panel ruhig läuft oder bei jeder Änderung flackert.
@@ -571,7 +584,7 @@ Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scrol
 
 Hin- und herlaufende Bereiche wenden gleichzeitig, so endet jede Animation dort, wo sie beginnt. Ein Text, der zu lang für die Grenze von 240 Frames ist, läuft schneller als `scroll_step`.
 
-Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. `send_text` hat eigene Farbmarkierungen, aber pypixelcolor verwirft sie bei Schriften mit variabler Breite (die meisten mitgelieferten) und kann keine MDI-Icons zeigen:
+Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. Für eine einzelne Zeile, die nur laufen soll, versteht `send_text` dasselbe Markup und ist viel schneller übertragen (siehe [Einzelne Wörter einfärben](#einzelne-wörter-einfärben)):
 
 ```yaml
 texts:
