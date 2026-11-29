@@ -65,6 +65,19 @@ def test_rich_text_places_an_icon_as_tall_as_the_line():
     assert (0, 255, 0) in _colours(with_icon)
 
 
+def test_inline_icon_is_drawn_in_exactly_the_run_colour(monkeypatch):
+    """resvg leaves antialiased edge pixels in slightly different colours."""
+    def render(svg_markup, icon_size_px, color_hex="ffffff"):
+        img = Image.new("RGBA", (icon_size_px, icon_size_px))
+        for x in range(icon_size_px):
+            for y in range(icon_size_px):
+                img.putpixel((x, y), (250 - x, 250 - y, 3, 255))
+        return img
+    monkeypatch.setattr(composer, "render_mdi_icon", render)
+    img = composer.render_rich_text("[#00ff00][mdi:sq][/]", 11, "Micro5", svgs={"mdi:sq": SQUARE_SVG})
+    assert _colours(img) == {(0, 255, 0)}
+
+
 def test_missing_icon_is_left_out_instead_of_failing():
     img = composer.render_rich_text("[mdi:nope]4m", 11, "Micro5", svgs={})
     assert img.width == composer.render_rich_text("[#ffffff]4m[/]", 11, "Micro5").width

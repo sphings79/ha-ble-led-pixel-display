@@ -322,12 +322,16 @@ def render_rich_text(
                 except Exception as err:  # noqa: BLE001 - one bad icon must not sink the layout
                     _LOGGER.warning("Inline icon %s could not be drawn: %s", value, err)
                     continue
-                # Crisp pixels, like the text: at line height an icon is a
-                # handful of pixels, and its antialiased edge would otherwise
-                # fade to near-black once composed onto the frame.
-                icon_img.putalpha(icon_img.getchannel("A").point(
+                # Crisp pixels in exactly the run's colour, like the text: at
+                # line height an icon is a handful of pixels, and its
+                # antialiased edge would otherwise fade to near-black once
+                # composed onto the frame, or come out in off shades of the
+                # colour.
+                solid = Image.new("RGBA", icon_img.size, hex_to_rgb(color) + (255,))
+                solid.putalpha(icon_img.getchannel("A").point(
                     lambda a: 255 if a >= INLINE_ICON_ALPHA_THRESHOLD else 0
                 ))
+                icon_img = solid
                 pieces.append((icon_img, x))
                 x += icon_px + 1
                 continue
