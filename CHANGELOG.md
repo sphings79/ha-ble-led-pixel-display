@@ -600,7 +600,7 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
-## [Unreleased]
+## [2.5.2] - 2026-11-29
 
 ### Added
 
@@ -627,6 +627,9 @@ out is easy and undoing it needs physical access to the power supply.
 
 - **A timed-out icon download** is reported like any other failed download,
   so a slow inline icon no longer fails the whole layout.
+- Characters taller or lower than "Hg" in inline-markup text are drawn in
+  full, and long or combined bounce animations no longer jump back mid-way
+  (both found in review, before this release).
 
 ## [2.5.1] - 2026-11-22
 
