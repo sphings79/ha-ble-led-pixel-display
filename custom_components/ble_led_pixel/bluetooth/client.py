@@ -35,6 +35,16 @@ except ImportError:
 _LOGGER = logging.getLogger(__name__)
 
 
+def _link_is_gone(err: BaseException) -> bool:
+    """True if a send failed because BlueZ no longer has the link.
+
+    BlueZ answers a write on a dropped link with "Not connected"
+    (org.bluez.Error.Failed or org.bluez.Error.NotConnected).
+    """
+    message = str(err).lower()
+    return "not connected" in message or "notconnected" in message
+
+
 # Password frames: [7, 0, 5, 2, ...] verifies, [8, 0, 4, 2, ...] sets or clears.
 # Both carry the PIN in the payload, one decimal pair per byte.
 _PASSWORD_OPCODES = (bytes([0x05, 0x02]), bytes([0x04, 0x02]))
@@ -268,6 +278,17 @@ class BluetoothClient:
         except Exception as err:
             _LOGGER.debug("Error dropping half-open link to %s: %s", self._address, err)
 
+    async def _drop_dead_link(self, why: str) -> None:
+        """Forget a link BlueZ has already dropped, and start reconnecting.
+
+        Sometimes the disconnect is never reported: the client still counts
+        as connected, so nothing reconnects, and every send fails with
+        "Not connected" until the config entry is reloaded.
+        """
+        _LOGGER.warning("LED panel %s: %s; dropping the stale link", self._address, why)
+        self._disconnected_callback(self._client)
+        await self._drop_half_open_link()
+
     async def disconnect(self) -> None:
         """Disconnect from the device."""
         if self._client and self._connected:
@@ -332,6 +353,8 @@ class BluetoothClient:
             return True
         except BleakError as err:
             _LOGGER.error("Failed to send command: %s", err)
+            if _link_is_gone(err):
+                await self._drop_dead_link(f"send failed with '{err}'")
             return False
         finally:
             if response_handler in self._extra_listeners:
@@ -417,6 +440,8 @@ class BluetoothClient:
             return result.success
         except Exception as err:
             _LOGGER.error("Error sending plan '%s': %s", plan.id, err)
+            if _link_is_gone(err):
+                await self._drop_dead_link(f"send failed with '{err}'")
             return False
 
     @contextlib.contextmanager
