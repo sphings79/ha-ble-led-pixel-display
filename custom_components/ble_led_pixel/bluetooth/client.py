@@ -35,6 +35,32 @@ except ImportError:
 _LOGGER = logging.getLogger(__name__)
 
 
+# A panel that stops acknowledging sends over a link that is still up
+# sometimes answers again after a fresh connect. After this many unanswered
+# sends in a row the link is dropped and reconnected...
+SILENT_SENDS_BEFORE_RECONNECT = 3
+# ...but only this many times in a row: if no send has succeeded since, the
+# panel itself has hung (it needs a power-cycle), and reconnecting it again
+# and again would only churn the Bluetooth stack.
+SILENT_RECONNECTS_MAX = 3
+
+
+def _is_unanswered(message: str) -> bool:
+    """True if a send failed because the panel did not acknowledge it."""
+    message = message.lower()
+    return "no_answer" in message or "no ack" in message or "no final ack" in message
+
+
+def _link_is_gone(err: BaseException) -> bool:
+    """True if a send failed because BlueZ no longer has the link.
+
+    BlueZ answers a write on a dropped link with "Not connected"
+    (org.bluez.Error.Failed or org.bluez.Error.NotConnected).
+    """
+    message = str(err).lower()
+    return "not connected" in message or "notconnected" in message
+
+
 # Password frames: [7, 0, 5, 2, ...] verifies, [8, 0, 4, 2, ...] sets or clears.
 # Both carry the PIN in the payload, one decimal pair per byte.
 _PASSWORD_OPCODES = (bytes([0x05, 0x02]), bytes([0x04, 0x02]))
@@ -93,6 +119,10 @@ class BluetoothClient:
         self._content_writes = 0
         # Called (on the event loop) when the link drops.
         self.on_disconnect: Callable[[], None] | None = None
+        # Unanswered sends in a row on this link, and reconnects made for
+        # them since the last send that succeeded.
+        self._silent_sends = 0
+        self._silent_reconnects = 0
 
     def _disconnected_callback(self, client: BleakClientWithServiceCache) -> None:
         """Called when device disconnects."""
@@ -268,6 +298,18 @@ class BluetoothClient:
         except Exception as err:
             _LOGGER.debug("Error dropping half-open link to %s: %s", self._address, err)
 
+    async def _drop_dead_link(self, why: str) -> None:
+        """Forget a link that no longer works, and start reconnecting.
+
+        Sometimes the disconnect is never reported: the client still counts
+        as connected, so nothing reconnects, and every send fails with
+        "Not connected" until the config entry is reloaded. Also used for a
+        panel that keeps leaving sends unanswered.
+        """
+        _LOGGER.warning("LED panel %s: %s; dropping the stale link", self._address, why)
+        self._disconnected_callback(self._client)
+        await self._drop_half_open_link()
+
     async def disconnect(self) -> None:
         """Disconnect from the device."""
         if self._client and self._connected:
@@ -332,6 +374,8 @@ class BluetoothClient:
             return True
         except BleakError as err:
             _LOGGER.error("Failed to send command: %s", err)
+            if _link_is_gone(err):
+                await self._drop_dead_link(f"send failed with '{err}'")
             return False
         finally:
             if response_handler in self._extra_listeners:
@@ -414,10 +458,42 @@ class BluetoothClient:
             )
             if not result.success:
                 _LOGGER.error("send_plan '%s' failed: %s", plan.id, result.message)
-            return result.success
+                await self._note_failed_send(str(result.message))
+                return False
+            self._silent_sends = 0
+            self._silent_reconnects = 0
+            return True
         except Exception as err:
             _LOGGER.error("Error sending plan '%s': %s", plan.id, err)
+            if _link_is_gone(err):
+                await self._drop_dead_link(f"send failed with '{err}'")
+            else:
+                await self._note_failed_send(str(err))
             return False
+
+    async def _note_failed_send(self, message: str) -> None:
+        """Reconnect a panel that keeps leaving sends unanswered, a few times."""
+        if not _is_unanswered(message):
+            return
+        self._silent_sends += 1
+        if self._silent_sends < SILENT_SENDS_BEFORE_RECONNECT:
+            return
+        self._silent_sends = 0
+        if self._silent_reconnects >= SILENT_RECONNECTS_MAX:
+            if self._silent_reconnects == SILENT_RECONNECTS_MAX:
+                self._silent_reconnects += 1  # log this only once
+                _LOGGER.warning(
+                    "LED panel %s still does not answer after %d reconnects; leaving "
+                    "the link alone until a send succeeds (the panel may need a "
+                    "power-cycle)",
+                    self._address, SILENT_RECONNECTS_MAX,
+                )
+            return
+        self._silent_reconnects += 1
+        await self._drop_dead_link(
+            f"{SILENT_SENDS_BEFORE_RECONNECT} sends in a row were not answered "
+            f"(reconnect {self._silent_reconnects} of {SILENT_RECONNECTS_MAX})"
+        )
 
     @contextlib.contextmanager
     def restoring(self):
