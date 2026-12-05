@@ -181,3 +181,71 @@ def test_text_speed_finds_mode_and_auto_update_by_unique_id(monkeypatch):
     speed._name = "LED_BLE_7E9E1E82"
     asyncio.run(speed._trigger_auto_update())
     assert updates == ["LED_BLE_7E9E1E82"]
+
+
+def test_show_slot_command_builds_a_play_list():
+    # One slot stays the frame pypixelcolor sends; a list is the vendor
+    # app's play list, seen in a capture as 12 00 08 80 0c 00 01 .. 0c.
+    assert api_module.show_slot_command(3) == bytes.fromhex("07000880010003")
+    assert api_module.show_slot_command([3]) == bytes.fromhex("07000880010003")
+    assert api_module.show_slot_command(range(1, 13)) == bytes.fromhex(
+        "120008800c00" "0102030405060708090a0b0c"
+    )
+    assert api_module.show_slot_command([1, 2, 3, 4, 5, 10]) == bytes.fromhex(
+        "0c0008800600" "01020304050a"
+    )
+
+
+@pytest.mark.parametrize("slots", [[], list(range(257))])
+def test_show_slot_command_refuses_an_empty_or_oversized_list(slots):
+    with pytest.raises(ValueError):
+        api_module.show_slot_command(slots)
+
+
+def test_show_slot_sends_a_play_list_after_diy_off(monkeypatch):
+    monkeypatch.setattr(api_module, "SHOW_SLOT_SETTLE", 0)
+    api = make_api()
+    sent = []
+
+    async def send_command(command, content=False, still_current=None):
+        sent.append(command)
+        return True
+
+    api._bluetooth.send_command = send_command
+    assert asyncio.run(api.show_slot([6, 7, 8, 9, 10]))
+    assert sent == [
+        bytes([0x05, 0x00, 0x04, 0x01, 0x00]),
+        bytes.fromhex("0b0008800500060708090a"),
+    ]
+
+
+def test_show_slot_action_takes_a_slot_or_a_list(monkeypatch):
+    import voluptuous as vol
+    from types import SimpleNamespace
+
+    from custom_components.ble_led_pixel import services
+
+    schemas = {}
+    fake = SimpleNamespace(
+        async_register_platform_entity_service=lambda hass, domain, name, **kw: schemas.update({name: kw["schema"]}),
+        async_register_admin_service=lambda *a, **kw: None,
+    )
+    monkeypatch.setattr(services, "service", fake)
+    class Cv:  # the stub's helpers, with a working ensure_list
+        def __getattr__(self, name, _cv=services.cv):
+            return getattr(_cv, name)
+
+        @staticmethod
+        def ensure_list(value):
+            return value if isinstance(value, list) else [value]
+
+    monkeypatch.setattr(services, "cv", Cv())
+    services.async_setup_services(SimpleNamespace())
+    schema = vol.Schema(schemas["show_slot"])
+
+    assert schema({"slot": 3}) == {"slot": 3}
+    assert schema({"slot": "3"}) == {"slot": 3}
+    assert schema({"slot": [1, "2", 10]}) == {"slot": [1, 2, 10]}
+    for bad in ([], [256], -1, 256):
+        with pytest.raises(vol.Invalid):
+            schema({"slot": bad})
