@@ -600,7 +600,7 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
-## [Unreleased]
+## [2.6.0-beta.1] - 2026-12-10
 
 ### Added
 
@@ -612,7 +612,21 @@ out is easy and undoing it needs physical access to the power supply.
   the upload stays at one or two kilobytes instead of a tens-of-kilobytes
   animation. Colour changes start on an 8-pixel block boundary; the gap before
   them is resized by a few pixels to get there. Plain text and colour tags in
-  fixed-width fonts are sent through pypixelcolor as before.
+  fixed-width fonts are sent through pypixelcolor as before. Contributed by
+  toineenzo (#18).
+- **Play lists in `show_slot`.** The action also takes a list of slots (YAML);
+  the panel then plays them in turn by itself, each once round, and loops,
+  with nothing more sent from Home Assistant. Contributed by meeowgler (#21).
+
+### Fixed
+
+- **A link BlueZ had silently dropped is reconnected.** Sends failing with
+  `Not connected` now drop the stale link and start reconnecting, instead of
+  failing until the integration is reloaded. Contributed by cmarqu (#19).
+- **A panel that stops answering is reconnected.** After three unanswered
+  sends in a row the link is dropped and reconnected, at most three times
+  until a send succeeds again. Whether a reconnect always clears this state
+  is not yet confirmed. Contributed by cmarqu (#20).
 
 ## [2.5.2] - 2026-11-29
 
