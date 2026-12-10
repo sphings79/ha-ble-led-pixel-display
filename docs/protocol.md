@@ -1296,6 +1296,7 @@ commands are in `pypixelcolor` but no integration exposed them:
 | Action | Frame | Opcode |
 |---|---|---|
 | Show slot | `07 00 08 80 01 00 <n>` | `0x8008` |
+| Play list of slots | `<6+n> 00 08 80 <n u16 LE> <slot...>` | `0x8008` |
 | Delete slot | `07 00 02 01 01 00 <n>` | `0x0102` |
 | Delete everything | `04 00 03 80` | `0x8003` |
 

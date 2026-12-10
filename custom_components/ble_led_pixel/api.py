@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 from functools import partial
@@ -96,18 +96,30 @@ DIY_OFF_COMMAND = bytes([0x05, 0x00, 0x04, 0x01, 0x00])
 # How long the panel is given between DIY off and the select, as probed.
 SHOW_SLOT_SETTLE = 1.0
 
+# Longest play list show_slot sends: one entry per possible slot number.
+MAX_PLAY_LIST = 256
 
-def show_slot_command(slot: int) -> bytes:
+
+def show_slot_command(slots: int | Sequence[int]) -> bytes:
     """Frame that selects stored slots to play (opcode 0x8008).
 
-    ``07 00 08 80 01 00 nn`` is a one-entry play list, as pypixelcolor sends
-    it. The panel only obeys it while it is playing stored content; after an
-    unsaved send it acknowledges and ignores it until DIY mode is turned off
-    (DIY_OFF_COMMAND). The vendor app's
-    ``05 00 08 80 nn`` is ignored outright by the 64x20 panel. See
-    docs/protocol.md, A.8.
+    ``<6+n> 00 08 80 <n u16 LE> <slot...>`` is a play list: the panel plays
+    each slot once round, in the given order, and loops. ``07 00 08 80 01 00
+    nn`` is a one-entry list, as pypixelcolor sends it; the vendor app sends
+    the whole list of the slots it stored (seen as ``12 00 08 80 0c 00 01 ...
+    0c`` for twelve). The panel only obeys it while it is playing stored
+    content; after an unsaved send it acknowledges and ignores it until DIY
+    mode is turned off (DIY_OFF_COMMAND). The vendor app's ``05 00 08 80 nn``
+    is ignored outright by the 64x20 panel. See docs/protocol.md, A.8.
     """
-    return bytes([0x07, 0x00, 0x08, 0x80, 0x01, 0x00, slot & 0xFF])
+    entries = [slots] if isinstance(slots, int) else list(slots)
+    if not 1 <= len(entries) <= MAX_PLAY_LIST:
+        raise ValueError(f"a play list holds 1 to {MAX_PLAY_LIST} slots, not {len(entries)}")
+    length = 6 + len(entries)
+    return bytes(
+        [length & 0xFF, length >> 8, 0x08, 0x80, len(entries) & 0xFF, len(entries) >> 8]
+        + [slot & 0xFF for slot in entries]
+    )
 
 
 class BleLedPixelAPI:
@@ -1648,7 +1660,7 @@ class BleLedPixelAPI:
             _LOGGER.info("Raw command %s", entry)
         return log
 
-    async def show_slot(self, slot: int) -> bool:
+    async def show_slot(self, slot: int | Sequence[int]) -> bool:
         """Display content already stored on the panel.
 
         Any unsaved send halts the panel's stored play list, and while it is
@@ -1657,31 +1669,37 @@ class BleLedPixelAPI:
         slot. The panel briefly shows the stored slot it played last.
 
         Args:
-            slot: Slot number. An empty slot makes the panel cycle through the
-                slots that do hold something, rather than showing nothing.
+            slot: Slot number, or a list of slots that the panel then plays
+                in turn by itself, each once round, and loops. An empty slot
+                makes the panel cycle through the slots that do hold
+                something, rather than showing nothing.
 
         Returns:
             True when both writes were sent.
         """
+        if not isinstance(slot, int):
+            slot = list(slot)
+            if len(slot) == 1:
+                slot = slot[0]
         still_current = self._claim_content()
         try:
             if not await self._send_with_reconnect(
                 DIY_OFF_COMMAND, content=True, still_current=still_current
             ):
-                _LOGGER.error("Failed to prepare the panel to show slot %d", slot)
+                _LOGGER.error("Failed to prepare the panel to show slot %s", slot)
                 return False
             await asyncio.sleep(SHOW_SLOT_SETTLE)
             success = await self._send_with_reconnect(
                 show_slot_command(slot), content=True, still_current=still_current
             )
         except Exception as err:  # noqa: BLE001 - reported as a failed action
-            _LOGGER.error("Error showing slot %d: %s", slot, err)
+            _LOGGER.error("Error showing slot %s: %s", slot, err)
             return False
         if success:
             self._record_placeholder(still_current, "slot", mode="slot", text=str(slot))
-            _LOGGER.debug("Showing slot %d", slot)
+            _LOGGER.debug("Showing slot %s", slot)
         else:
-            _LOGGER.error("Failed to show slot %d", slot)
+            _LOGGER.error("Failed to show slot %s", slot)
         return success
 
     async def delete_slot(self, slot: int) -> bool:

@@ -197,7 +197,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         "show_slot",
         entity_domain=Platform.TEXT,
         schema={
-            vol.Required("slot"): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+            vol.Required("slot"): vol.Any(
+                vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+                vol.All(
+                    cv.ensure_list,
+                    [vol.All(vol.Coerce(int), vol.Range(min=0, max=255))],
+                    vol.Length(min=1, max=256),
+                ),
+            ),
         },
         func="async_show_slot",
     )

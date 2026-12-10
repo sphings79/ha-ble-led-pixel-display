@@ -433,15 +433,16 @@ class BleLedPixelTextDisplay(TextEntity, RestoreEntity):
             _LOGGER.error("Failed to show emoji '%s'", emoji)
             raise HomeAssistantError(f"Failed to show emoji '{emoji}' - check the logs for details")
 
-    async def async_show_slot(self, slot: int) -> None:
+    async def async_show_slot(self, slot: int | list[int]) -> None:
         """Display a picture already stored on the panel (action: show_slot).
 
         Args:
-            slot: Slot number. An empty slot makes the panel cycle through
-                the ones that do hold something.
+            slot: Slot number, or a list of slots the panel plays in turn by
+                itself. An empty slot makes the panel cycle through the ones
+                that do hold something.
         """
         if not await self._api.show_slot(slot):
-            _LOGGER.error("Failed to show slot %d", slot)
+            _LOGGER.error("Failed to show slot %s", slot)
             raise HomeAssistantError(f"Failed to show slot {slot} - check the logs for details")
 
     async def async_show_preset(self, preset: int, language: int = 0) -> None:
