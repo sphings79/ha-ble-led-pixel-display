@@ -55,8 +55,8 @@ from .device.info import (
     parse_device_response,
     parse_firmware_response,
 )
-from .device.mdi_icon import build_mdi_icon_png
-from .device.composer import build_layout_media
+from .device.mdi_icon import build_mdi_icon_png, fetch_mdi_svg
+from .device.composer import build_layout_media, inline_icon_names
 from .display.text_renderer import render_text_to_png
 from .display.emoji_renderer import render_emoji_to_png
 from .const import (
@@ -1946,6 +1946,18 @@ class BleLedPixelAPI:
             else:
                 self._font_size_note = None
 
+            # Inline [mdi:name] icons are downloaded here, on the event loop;
+            # rendering them happens with the rest of the text below.
+            svgs: dict[str, str] = {}
+            icon_names = inline_icon_names(text)
+            if icon_names:
+                session = async_get_clientsession(self._hass)
+                for name in dict.fromkeys(icon_names):
+                    try:
+                        svgs[name] = await fetch_mdi_svg(name, session)
+                    except ValueError as err:
+                        _LOGGER.warning("Inline icon %s skipped: %s", name, err)
+
             # Generate text commands using pypixelcolor
             # Off the event loop: reads the font file and its metrics, and
             # renders every glyph.
@@ -1961,6 +1973,7 @@ class BleLedPixelAPI:
                     rainbow_mode=rainbow_mode,
                     save_slot=save_slot,
                     char_height=char_height,
+                    svgs=svgs,
                 )
             )
 

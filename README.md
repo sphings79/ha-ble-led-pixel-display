@@ -422,6 +422,19 @@ Three rules worth knowing:
 - **`textimage` mode cannot do this.** It renders a whole line into one greyscale mask and tints it afterwards, so there is no per-character colour to give. Tags are stripped there rather than displayed as markup — the text still shows, just in one colour.
 - **With a text gradient active**, the panel colours the text itself. How that interacts with per-character colours has not been tested on hardware.
 
+`[mdi:name]` icons work here too, drawn as tall as the line in the colour active at that point:
+
+```yaml
+action: ble_led_pixel.send_text
+target:
+  entity_id: text.arbeitszimmer_display
+data:
+  text: "[mdi:train][#ff2020]4m[/] S3 Rhenen [#606060]|[/] [mdi:train][#00e050]18m[/] S2 Breukelen"
+  font: Micro5
+```
+
+pypixelcolor draws per-character colour only in fixed-width fonts. When the text holds an icon, or uses colour tags in a variable-width font (most bundled fonts), the integration renders the line itself — with the same renderer as `send_layout` — and sends it as the panel's own one-colour 8- and 16-pixel blocks. The panel still scrolls it at its own speed, and the upload stays at one or two kilobytes, where the same line as a scrolling `send_layout` animation is tens of kilobytes. Each block holds one colour, so where the colour changes the gap before it is widened or narrowed by a few pixels to start the new colour on a block boundary. The text may need up to 255 blocks (about 2,000 pixels). Plain text, and colour tags in a fixed-width font, go through pypixelcolor as before.
+
 ## Avoiding flicker: how updates actually work
 
 This is the part that is not obvious, and it decides whether your panel looks smooth or flickers on every change.
@@ -566,7 +579,7 @@ A scrolling text area loops by default. Set `scroll_mode: bounce` to have it sli
 
 Bouncing areas turn around together, so each animation ends where it started. A text too long for the 240-frame limit moves faster than `scroll_step`.
 
-Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike. `send_text` has colour tags of its own, but pypixelcolor drops them for variable-width fonts (most bundled fonts), and it cannot show MDI icons:
+Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike. For a single line that only needs to scroll, `send_text` takes the same markup and is much quicker to upload (see [Colouring single words](#colouring-single-words)):
 
 ```yaml
 texts:

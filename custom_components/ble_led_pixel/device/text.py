@@ -128,7 +128,8 @@ def make_text_command(
     speed: int = 80,
     rainbow_mode: int = 0,
     save_slot: int = 0,
-    char_height: Optional[int] = None
+    char_height: Optional[int] = None,
+    svgs: Optional[dict[str, str]] = None,
 ) -> SendPlan:
     """Build text display command using pypixelcolor.
 
@@ -147,6 +148,10 @@ def make_text_command(
         rainbow_mode: Rainbow mode (0-9)
         save_slot: Save slot (0-255)
         char_height: Character height in pixels (auto-detected if None)
+        svgs: MDI icon SVGs by 'mdi:name', for [mdi:name] tokens in the
+            text. Text with inline icons, or with colour tags in a
+            variable-width font (where pypixelcolor drops them), is rendered
+            here by device.rich_text instead of by pypixelcolor.
 
     Reads the font and its sidecar metrics from disk, so call it from an
     executor.
@@ -163,12 +168,28 @@ def make_text_command(
     if send_text is None:
         raise ImportError("pypixelcolor library is not installed")
 
+    font_arg = resolve_text_font(font, char_height or 16)
+
+    from .composer import has_inline_markup, inline_icon_names
+
+    if has_inline_markup(text):
+        from pypixelcolor.commands.send_text.font_utils import resolve_font_config
+
+        from .rich_text import make_rich_text_plan
+
+        font_config = resolve_font_config(font_arg)
+        if font_config.var_width or inline_icon_names(text):
+            return make_rich_text_plan(
+                text, font_config, color, bg_color, animation, speed,
+                rainbow_mode, save_slot, char_height or 16, svgs or {},
+            )
+
     # Call pypixelcolor's send_text function
     send_plan = send_text(
         text=text,
         color=color,
         bg_color=bg_color,
-        font=resolve_text_font(font, char_height or 16),
+        font=font_arg,
         animation=animation,
         speed=speed,
         rainbow_mode=rainbow_mode,
