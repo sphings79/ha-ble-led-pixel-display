@@ -33,7 +33,18 @@ from homeassistant.helpers import service
 from .const import DOMAIN, MAX_WRITABLE_SLOT, MIN_WRITABLE_SLOT
 from .exceptions import BleLedPixelConnectionError
 
-ICON_ITEM_SCHEMA = vol.Schema({
+def _fix_bool_y_key(value: Any) -> Any:
+    """Map a boolean True key back to "y".
+
+    YAML 1.1 parsers read an unquoted `y:` key as the boolean true, so
+    `y: 8` arrives as {True: 8}. Treat it as the intended "y" key.
+    """
+    if isinstance(value, dict) and True in value and "y" not in value:
+        value = {("y" if key is True else key): val for key, val in value.items()}
+    return value
+
+
+ICON_ITEM_SCHEMA = vol.Schema(vol.All(_fix_bool_y_key, {
     vol.Required("icon"): cv.string,
     vol.Optional("x", default=0): vol.Coerce(int),
     vol.Optional("y", default=0): vol.Coerce(int),
@@ -43,9 +54,9 @@ ICON_ITEM_SCHEMA = vol.Schema({
     vol.Optional("blink_interval_ms", default=500): vol.All(
         vol.Coerce(int), vol.Range(min=50, max=5000)
     ),
-})
+}))
 
-TEXT_ITEM_SCHEMA = vol.Schema({
+TEXT_ITEM_SCHEMA = vol.Schema(vol.All(_fix_bool_y_key, {
     vol.Required("text"): cv.string,
     vol.Optional("x", default=0): vol.Coerce(int),
     vol.Optional("y", default=0): vol.Coerce(int),
@@ -75,7 +86,7 @@ TEXT_ITEM_SCHEMA = vol.Schema({
     vol.Optional("blink_interval_ms", default=500): vol.All(
         vol.Coerce(int), vol.Range(min=50, max=5000)
     ),
-})
+}))
 
 
 def _hex_frame(value: Any) -> bytes:
