@@ -600,6 +600,30 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [2.6.0] - 2026-12-20
+
+Final release of the 2.6.0 betas; the details are under 2.6.0-beta.1 to
+2.6.0-beta.3 below.
+
+### Added
+
+- **MDI icons and colour tags in any font for `send_text` and `text` mode.**
+  The panel still scrolls the text itself, so uploads stay small. Contributed
+  by toineenzo (#18).
+- **Play lists in `show_slot`.** The action also takes a list of slots (YAML);
+  the panel plays them in turn by itself and loops. Contributed by meeowgler
+  (#21).
+
+### Fixed
+
+- **A link BlueZ had silently dropped is reconnected** instead of failing with
+  `Not connected` until the integration is reloaded. Contributed by cmarqu
+  (#19).
+- **A panel that stops answering is reconnected** after three unanswered sends,
+  at most three times in a row. Contributed by cmarqu (#20).
+- **`y` in `send_layout` texts and icons works when written unquoted in the
+  Home Assistant UI editor.** Reported by jezicek (#22).
+
 ## [2.6.0-beta.3] - 2026-12-20
 
 ### Fixed
