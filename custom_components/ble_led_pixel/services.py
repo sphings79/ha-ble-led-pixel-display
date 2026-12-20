@@ -34,13 +34,16 @@ from .const import DOMAIN, MAX_WRITABLE_SLOT, MIN_WRITABLE_SLOT
 from .exceptions import BleLedPixelConnectionError
 
 def _fix_bool_y_key(value: Any) -> Any:
-    """Map a boolean True key back to "y".
+    """Map a boolean-true key back to "y".
 
     YAML 1.1 parsers read an unquoted `y:` key as the boolean true, so
-    `y: 8` arrives as {True: 8}. Treat it as the intended "y" key.
+    `y: 8` arrives as {True: 8}, or as {"true": 8} once it has been through
+    JSON (frontend / websocket). Treat either as the intended "y" key.
     """
-    if isinstance(value, dict) and True in value and "y" not in value:
-        value = {("y" if key is True else key): val for key, val in value.items()}
+    if isinstance(value, dict) and "y" not in value:
+        bad = [k for k in value if k is True or k == "true"]
+        if bad:
+            value = {("y" if k in bad else k): v for k, v in value.items()}
     return value
 
 

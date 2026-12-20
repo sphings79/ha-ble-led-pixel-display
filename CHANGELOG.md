@@ -600,6 +600,17 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [2.6.0-beta.3] - 2026-12-20
+
+### Fixed
+
+- **`y` in `send_layout` texts and icons failed in the Home Assistant UI
+  editor.** The editor rewrites an unquoted `y:` key to the string `"true"`
+  (YAML 1.1 reads it as a boolean), which beta.2 did not accept, so
+  `y: 8` still failed with `not a valid option at 'texts[2].true'`. Both the
+  boolean and the string `"true"` are now taken as `y`. Reported by jezicek
+  (#22).
+
 ## [2.6.0-beta.2] - 2026-12-20
 
 ### Fixed
