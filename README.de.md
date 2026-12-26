@@ -584,6 +584,20 @@ Ein scrollender Textbereich läuft standardmäßig in Endlosschleife. Mit `scrol
 
 Hin- und herlaufende Bereiche wenden gleichzeitig, so endet jede Animation dort, wo sie beginnt. Ein Text, der zu lang für die Grenze von 240 Frames ist, läuft schneller als `scroll_step`.
 
+Soll umlaufender Text stattdessen kurz stehen, hilft `scroll_pause_ms`: Er bleibt bei jedem Durchlauf so lange an seinem Anfang stehen (`0`, der Standard, bedeutet keine Pause; höchstens `10000`). Die Übertragung wird dadurch kaum größer.
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_pause_ms: 1500
+    texts:
+      - text: "Ein Titel, der für das Panel zu lang ist"
+        scroll: true
+```
+
+Mehrere unterschiedlich lange umlaufende Bereiche pausieren nur, wenn alle gleichzeitig an ihrem Anfang stehen. Blinkendes ist während der Pause sichtbar, und ein hin- und herlaufender Bereich im selben Layout steht so lange mit.
+
 Textbereiche können außerdem einzelne Wörter einfärben und MDI-Icons im Text enthalten: einen Teil mit `[#rrggbb]…[/]` umschließen, um ihn einzufärben, und `[mdi:name]` für ein Icon in Zeilenhöhe schreiben, in der an dieser Stelle aktiven Farbe. Das funktioniert bei stehendem, umlaufendem und hin- und herlaufendem Text. Für eine einzelne Zeile, die nur laufen soll, versteht `send_text` dasselbe Markup und ist viel schneller übertragen (siehe [Einzelne Wörter einfärben](#einzelne-wörter-einfärben)):
 
 ```yaml

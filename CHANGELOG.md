@@ -600,6 +600,20 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [2.7.0-beta.1] - 2026-12-26
+
+### Added
+
+- **`scroll_pause_ms` for `send_layout`.** Looping text rests at its beginning
+  on each pass. Based on a patch by Reneke43 (#23).
+
+### Fixed
+
+- **A looping text no longer jumps in longer animations.** With a `scroll_step`
+  that did not divide the text's width, combined with blinking or a second
+  text, later passes started a few pixels off and the text jumped when the
+  animation restarted.
+
 ## [2.6.0] - 2026-12-20
 
 Final release of the 2.6.0 betas; the details are under 2.6.0-beta.1 to

@@ -589,6 +589,20 @@ A scrolling text area loops by default. Set `scroll_mode: bounce` to have it sli
 
 Bouncing areas turn around together, so each animation ends where it started. A text too long for the 240-frame limit moves faster than `scroll_step`.
 
+To rest looping text instead, add `scroll_pause_ms`: it stands still at its beginning for that long on each pass (`0`, the default, means no pause; at most `10000`). This adds almost nothing to the upload.
+
+```yaml
+- action: ble_led_pixel.send_layout
+  target: { entity_id: text.display }
+  data:
+    scroll_pause_ms: 1500
+    texts:
+      - text: "A title too long for the panel"
+        scroll: true
+```
+
+Several looping areas of different lengths rest only when all of them are at their beginning together. Anything blinking is shown during the rest, and a bouncing area in the same layout stands still with them.
+
 Text areas can also colour single words and hold MDI icons inline: wrap a part in `[#rrggbb]…[/]` to colour it, and write `[mdi:name]` for an icon as tall as the line, in the colour active at that point. This works in static, looping and bouncing text alike. For a single line that only needs to scroll, `send_text` takes the same markup and is much quicker to upload (see [Colouring single words](#colouring-single-words)):
 
 ```yaml

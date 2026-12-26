@@ -1278,6 +1278,7 @@ class BleLedPixelAPI:
         scroll_step: int = 2,
         scroll_frame_ms: int = 80,
         scroll_gap: int = 16,
+        scroll_pause_ms: int = 0,
         bg_color: str = "000000",
         save_slot: int = 0,
     ) -> bool:
@@ -1356,6 +1357,7 @@ class BleLedPixelAPI:
                 scrolling text so their loops can stay in sync.
             scroll_frame_ms: Duration of each animation frame, in ms.
             scroll_gap: Blank pixels between consecutive loop passes.
+            scroll_pause_ms: Rest at the start of each looping text pass, in ms.
             bg_color: Canvas background color in hex (with or without '#').
             save_slot: If >= 1, saves the image to that device memory slot.
         """
@@ -1405,6 +1407,7 @@ class BleLedPixelAPI:
                 scroll_step=scroll_step,
                 scroll_frame_ms=scroll_frame_ms,
                 scroll_gap=scroll_gap,
+                scroll_pause_ms=scroll_pause_ms,
             )
 
             plan = await self._make_image_plan(

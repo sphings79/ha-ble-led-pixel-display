@@ -402,6 +402,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             vol.Optional("scroll_gap", default=16): vol.All(
                 vol.Coerce(int), vol.Range(min=0, max=200)
             ),
+            vol.Optional("scroll_pause_ms", default=0): vol.All(
+                vol.Coerce(int), vol.Range(min=0, max=10000)
+            ),
             vol.Optional("bg_color", default=[0, 0, 0]): vol.All(
                 vol.ExactSequence([cv.byte, cv.byte, cv.byte]), vol.Coerce(tuple)
             ),

@@ -660,6 +660,18 @@ send_layout:
         number:
           min: 0
           max: 200
+    scroll_pause_ms:
+      name: Scroll Pause
+      description: >-
+        How long looping text rests at its starting position on each pass,
+        in milliseconds (0 = no pause)
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10000
+          unit_of_measurement: ms
     bg_color:
       name: Background Color
       description: Panel background colour

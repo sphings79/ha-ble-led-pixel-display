@@ -292,6 +292,7 @@ class BleLedPixelTextDisplay(TextEntity, RestoreEntity):
         scroll_step: int = 2,
         scroll_frame_ms: int = 80,
         scroll_gap: int = 16,
+        scroll_pause_ms: int = 0,
         bg_color: tuple[int, int, int] = (0, 0, 0),
         save_slot: int = 0,
     ) -> None:
@@ -353,6 +354,7 @@ class BleLedPixelTextDisplay(TextEntity, RestoreEntity):
             scroll_step=scroll_step,
             scroll_frame_ms=scroll_frame_ms,
             scroll_gap=scroll_gap,
+            scroll_pause_ms=scroll_pause_ms,
             bg_color=bg_color_hex,
             save_slot=save_slot,
         )

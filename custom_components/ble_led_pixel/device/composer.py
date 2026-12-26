@@ -559,7 +559,9 @@ def _prepare_text_item(
         strip = Image.new("RGBA", (strip_w * 2, natural_img.height), (0, 0, 0, 0))
         strip.paste(natural_img, (0, 0), mask=natural_img)
         strip.paste(natural_img, (strip_w, 0), mask=natural_img)
-        n_steps = max(1, strip_w // max(1, scroll_step))
+        # Rounded up: the last step of a pass is shorter if the strip is no
+        # multiple of the step, so every pass starts at offset 0 again.
+        n_steps = max(1, math.ceil(strip_w / max(1, scroll_step)))
         return {
             "mode": "scroll", "x": x, "y": y, "avail": scroll_avail,
             "strip": strip, "strip_w": strip_w, "n_steps": n_steps,
@@ -669,6 +671,7 @@ async def build_layout_media(
     scroll_step: int = 2,
     scroll_frame_ms: int = 80,
     scroll_gap: int = 16,
+    scroll_pause_ms: int = 0,
 ) -> tuple[bytes, str]:
     """Compose the layout picture; arguments as for _render_layout_media.
 
@@ -699,7 +702,7 @@ async def build_layout_media(
         _render_layout_media,
         canvas_width, canvas_height, svgs, bg_color_hex,
         icons, image_bytes, image_x, image_y, image_width, image_height,
-        texts, scroll_step, scroll_frame_ms, scroll_gap,
+        texts, scroll_step, scroll_frame_ms, scroll_gap, scroll_pause_ms,
     )
 
 
@@ -718,6 +721,7 @@ def _render_layout_media(
     scroll_step: int = 2,
     scroll_frame_ms: int = 80,
     scroll_gap: int = 16,
+    scroll_pause_ms: int = 0,
 ) -> tuple[bytes, str]:
     """Compose up to 4 MDI icons, a static image/GIF-first-frame, and up to 4 texts.
 
@@ -762,6 +766,9 @@ def _render_layout_media(
             the timing unit blink_interval_ms is measured against.
         scroll_gap: Blank pixels between loop passes, shared by every
             scrolling text.
+        scroll_pause_ms: How long looping text rests at its starting
+            position at the start of each pass. Several looping texts rest
+            only when all of them are there together.
 
     Returns:
         Tuple of (encoded bytes, ".png" or ".gif").
@@ -832,16 +839,27 @@ def _render_layout_media(
                 if whole >= bounce_cycle:
                     total_frames = whole
 
+    looping = [p for p in prepared if p["mode"] == "scroll"]
     frames = []
+    frame_durations: list[int] = []
     for k in range(total_frames):
         frame = base_canvas.copy()
+        # All looping texts are at their starting position: the frame to rest
+        # on. Anything blinking is shown meanwhile, so that the rest never
+        # holds a blank where the text should be.
+        resting = bool(scroll_pause_ms and looping) and all(
+            k % p["n_steps"] == 0 for p in looping
+        )
+        frame_durations.append(scroll_frame_ms + (scroll_pause_ms if resting else 0))
 
         for item in blinking_icons:
-            if _is_blink_visible(k, item["blink_interval_ms"], scroll_frame_ms):
+            if resting or _is_blink_visible(k, item["blink_interval_ms"], scroll_frame_ms):
                 frame.paste(item["img"], (item["x"], item["y"]), mask=item["img"])
 
         for item in prepared:
-            if item["blink"] and not _is_blink_visible(k, item["blink_interval_ms"], scroll_frame_ms):
+            if item["blink"] and not resting and not _is_blink_visible(
+                k, item["blink_interval_ms"], scroll_frame_ms
+            ):
                 continue
             if item["mode"] == "static":
                 frame.paste(item["img"], (item["x"], item["y"]), mask=item["img"])
@@ -850,7 +868,7 @@ def _render_layout_media(
                 window = item["img"].crop((offset, 0, offset + item["avail"], item["h"]))
                 frame.paste(window, (item["x"], item["y"]), mask=window)
             else:
-                offset = (k * scroll_step) % item["strip_w"]
+                offset = (k % item["n_steps"]) * scroll_step
                 window = item["strip"].crop((offset, 0, offset + item["avail"], item["h"]))
                 frame.paste(window, (item["x"], item["y"]), mask=window)
         frames.append(frame)
@@ -863,12 +881,12 @@ def _render_layout_media(
     # remains the main lever for reducing size in that case.
     merged_frames: list[Image.Image] = []
     durations: list[int] = []
-    for frame in frames:
+    for frame, duration in zip(frames, frame_durations):
         if merged_frames and list(frame.getdata()) == list(merged_frames[-1].getdata()):
-            durations[-1] += scroll_frame_ms
+            durations[-1] += duration
         else:
             merged_frames.append(frame)
-            durations.append(scroll_frame_ms)
+            durations.append(duration)
 
     quantized = [
         f.convert("RGB").quantize(colors=32, method=Image.Quantize.MEDIANCUT)
