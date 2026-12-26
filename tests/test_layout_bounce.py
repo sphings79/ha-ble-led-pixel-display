@@ -30,10 +30,12 @@ def _frames(data):
 
 
 def test_scroll_mode_defaults_to_loop_and_accepts_bounce():
-    keys = {str(k): k for k in services.TEXT_ITEM_SCHEMA.schema}
+    # The key fix-up runs first; the mapping is the last step of the chain.
+    fields = services.TEXT_ITEM_SCHEMA.schema.validators[-1]
+    keys = {str(k): k for k in fields}
     marker = keys["scroll_mode"]
     assert marker.default() == "loop"
-    validator = services.TEXT_ITEM_SCHEMA.schema[marker]
+    validator = fields[marker]
     assert validator("bounce") == "bounce"
     assert validator("loop") == "loop"
 
