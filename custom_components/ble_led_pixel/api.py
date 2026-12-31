@@ -439,15 +439,19 @@ class BleLedPixelAPI:
                     # was dropped, because _schedule_reconnect returns early
                     # while this loop is running.
                     self._advertised.clear()
+                    # An advertisement cannot cut a connect cooldown short.
+                    timeout = max(delay, self._bluetooth.connect_cooldown_remaining())
                     woken = False
                     try:
-                        await asyncio.wait_for(self._advertised.wait(), timeout=delay)
+                        await asyncio.wait_for(self._advertised.wait(), timeout=timeout)
                         woken = True
                     except asyncio.TimeoutError:
                         pass
 
                     if not self._watcher_started:   # integration unloaded meanwhile
                         return
+                    if self._bluetooth.connect_cooldown_remaining() > 0:
+                        continue
                     if await self.ensure_connected():
                         _LOGGER.info(
                             "Reconnected to LED panel %s%s", self._address,

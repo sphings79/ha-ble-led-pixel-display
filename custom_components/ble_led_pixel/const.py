@@ -66,6 +66,12 @@ REDISCOVERY_ATTEMPTS = 3      # lookups after asking HA to re-scan the address
 REDISCOVERY_DELAY = 2.0       # seconds between those lookups
 RECONNECT_BACKOFF_START = 5   # seconds before the first retry
 RECONNECT_BACKOFF_MAX = 30    # seconds; the backoff doubles up to this cap
+# Pause after a connect that was tried and failed, or a link that died young.
+# Longer than the backoff, because each connect is itself a series of
+# link-level tries; a panel that is merely absent does not trigger it.
+CONNECT_COOLDOWN_START = 10   # seconds after the first failure
+CONNECT_COOLDOWN_MAX = 300    # seconds; the cooldown doubles up to this cap
+STABLE_LINK_SECONDS = 60      # a link that lasts this long clears the cooldown
 
 
 # Text effects, by the names the vendor's own tooling uses.

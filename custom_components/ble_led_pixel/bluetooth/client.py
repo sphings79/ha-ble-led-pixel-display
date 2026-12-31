@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from contextvars import ContextVar
 from typing import Any, Callable, TYPE_CHECKING
 
@@ -18,7 +19,15 @@ if TYPE_CHECKING:
 
 from homeassistant.components import bluetooth
 
-from ..const import WRITE_UUID, NOTIFY_UUID, REDISCOVERY_ATTEMPTS, REDISCOVERY_DELAY
+from ..const import (
+    CONNECT_COOLDOWN_MAX,
+    CONNECT_COOLDOWN_START,
+    NOTIFY_UUID,
+    REDISCOVERY_ATTEMPTS,
+    REDISCOVERY_DELAY,
+    STABLE_LINK_SECONDS,
+    WRITE_UUID,
+)
 from ..exceptions import BleLedPixelConnectionError
 
 # Set while a restore is running in the current task: the number of content
@@ -123,10 +132,45 @@ class BluetoothClient:
         # them since the last send that succeeded.
         self._silent_sends = 0
         self._silent_reconnects = 0
+        # Connect cooldown, shared by every path that reconnects on its own
+        # (sends, the reconnect loop, advertisements). Without it a panel at
+        # the edge of range gets a fresh connect on every advertisement, which
+        # can churn through dozens of link drops a minute.
+        self._connect_failures = 0
+        self._next_connect_at = 0.0  # time.monotonic()
+        self._connected_at: float | None = None
+
+    def connect_cooldown_remaining(self) -> float:
+        """Seconds until the next automatic connect is allowed (0 if now)."""
+        return max(0.0, self._next_connect_at - time.monotonic())
+
+    def _note_connect_failure(self, why: str) -> None:
+        """Back off further after a failed or short-lived connect."""
+        # The exponent is bounded: a panel can stay out of reach for weeks.
+        delay = min(
+            CONNECT_COOLDOWN_START * 2 ** min(self._connect_failures, 16),
+            CONNECT_COOLDOWN_MAX,
+        )
+        self._connect_failures += 1
+        self._next_connect_at = time.monotonic() + delay
+        _LOGGER.warning(
+            "LED panel %s: %s; no new connect for %.0fs (failure %d in a row)",
+            self._address, why, delay, self._connect_failures,
+        )
 
     def _disconnected_callback(self, client: BleakClientWithServiceCache) -> None:
         """Called when device disconnects."""
         _LOGGER.warning("LED panel %s disconnected", self._address)
+        # Only a link that was fully up counts: bleak-retry-connector's own
+        # tries also end up here, before _connected_at is set.
+        if self._connected_at is not None:
+            uptime = time.monotonic() - self._connected_at
+            self._connected_at = None
+            if uptime < STABLE_LINK_SECONDS:
+                self._note_connect_failure(f"link died after {uptime:.0f}s")
+            else:
+                self._connect_failures = 0
+                self._next_connect_at = 0.0
         self._connected = False
         # Tell the API, so it starts reconnecting right away instead of on
         # the next advertisement that gets through.
@@ -227,6 +271,12 @@ class BluetoothClient:
             # Another caller may have reconnected while we waited for the lock.
             if self.is_connected:
                 return True
+            remaining = self.connect_cooldown_remaining()
+            if remaining > 0:
+                _LOGGER.debug(
+                    "Not connecting to %s: cooldown, %.0fs left", self._address, remaining
+                )
+                return False
             try:
                 return await self._connect_locked(self._notification_handler)
             except BleLedPixelConnectionError as err:
@@ -236,6 +286,10 @@ class BluetoothClient:
     async def _connect_locked(self, notification_handler: Callable[[Any, bytearray], None]) -> bool:
         """Establish the link. Caller must hold the connect lock."""
         _LOGGER.debug("Connecting to LED panel at %s", self._address)
+        self._connected_at = None
+        # A panel that is not found was not contacted, so it needs no cooldown:
+        # it should connect as soon as it advertises.
+        contacted = False
 
         try:
             ble_device = await self._get_ble_device()
@@ -249,6 +303,7 @@ class BluetoothClient:
             # Use establish_connection with service caching for reliable connection
             # This handles retries, timeouts, and works with Bluetooth proxies
             _LOGGER.debug("Establishing connection to %s using bleak-retry-connector", self._address)
+            contacted = True
             self._client = await establish_connection(
                 BleakClientWithServiceCache,
                 ble_device,
@@ -276,14 +331,19 @@ class BluetoothClient:
             except BaseException:
                 await self._drop_half_open_link()
                 raise
+            self._connected_at = time.monotonic()
             _LOGGER.info("Successfully connected to LED panel")
             return True
 
         except BleakError as err:
             _LOGGER.error("Failed to connect to %s: %s", self._address, err)
+            if contacted:
+                self._note_connect_failure("connect failed")
             raise BleLedPixelConnectionError(f"Connection failed: {err}") from err
         except Exception as err:
             _LOGGER.error("Unexpected error connecting to %s: %s", self._address, err)
+            if contacted:
+                self._note_connect_failure("connect failed")
             raise BleLedPixelConnectionError(f"Connection failed: {err}") from err
 
     async def _drop_half_open_link(self) -> None:
@@ -312,6 +372,7 @@ class BluetoothClient:
 
     async def disconnect(self) -> None:
         """Disconnect from the device."""
+        self._connected_at = None  # on purpose, so not a link that died young
         if self._client and self._connected:
             try:
                 # A failing stop_notify (e.g. "No notify session
