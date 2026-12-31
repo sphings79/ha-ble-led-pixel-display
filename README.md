@@ -64,6 +64,7 @@ Any panel that advertises as `LED_BLE_*` with service UUID `0000fa01-0000-1000-8
 | **HYPERLITE** | Product ids `002501`–`002509`, `002513`, `002514`. Sold on Amazon as programmable scrolling signs. |
 | **EZYEVY** | Product ids `002510`–`002512`. Sold on Amazon, including a 76×11 inch shop sign. |
 | **VAETTLO** | Product id `003401`. Sold on Amazon (US) as a 32×32 LED pixel art display, driven by the iPixel Color app (device type 129). Reported in issue #14. |
+| **Curear** | Product id `000104`. Packaging reads "LED Matrix Panel", 64×16 (device type 131), bought on Temu. Reported in issue #24. |
 | **BGLight** | Same protocol |
 | Generic "iPixel Color" panels | Whatever the vendor app is called iPixel Color |
 

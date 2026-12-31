@@ -59,6 +59,9 @@ BRANDS: dict[str, str] = {
 
     # Reported in issue #14: VAETTLO, sold on Amazon (US), 32x32, device type 129
     "003401": "VAETTLO",
+
+    # Reported in issue #24: Curear, sold on Temu, 64x16, device type 131
+    "000104": "Curear",
 }
 
 

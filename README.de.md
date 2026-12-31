@@ -65,6 +65,7 @@ Jedes Panel, das sich als `LED_BLE_*` mit der Service-UUID `0000fa01-0000-1000-8
 | **HYPERLITE** | Produkt-IDs `002501`–`002509`, `002513`, `002514`. Bei Amazon als programmierbare Laufschrift verkauft. |
 | **EZYEVY** | Produkt-IDs `002510`–`002512`. Bei Amazon, unter anderem ein 76×11 Zoll großes Ladenschild. |
 | **VAETTLO** | Produkt-ID `003401`. Bei Amazon (US) als 32×32 LED-Pixel-Art-Display verkauft, gesteuert über die iPixel-Color-App (Gerätetyp 129). Gemeldet in Issue #14. |
+| **Curear** | Produkt-ID `000104`. Auf der Verpackung steht „LED Matrix Panel“, 64×16 (Gerätetyp 131), bei Temu gekauft. Gemeldet in Issue #24. |
 | **BGLight** | Gleiches Protokoll |
 | Generische „iPixel Color"-Panels | Alles, wo die Hersteller-App iPixel Color heißt |
 

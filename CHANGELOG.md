@@ -600,6 +600,20 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [2.7.0-beta.2] - 2026-12-31
+
+### Added
+
+- **Curear panels are recognised** (product id `000104`), so they no longer
+  raise the unknown-panel notice. Reported by voidnonymous (#24).
+
+### Changed
+
+- **A panel whose link keeps failing is given a pause.** A connect that fails,
+  or a link that drops within 60 s, blocks further automatic connects for 10 s,
+  doubling up to 300 s. A panel that is not found gets no pause, and buttons
+  and switches connect right away. Contributed by cmarqu (#25).
+
 ## [2.7.0-beta.1] - 2026-12-26
 
 ### Added

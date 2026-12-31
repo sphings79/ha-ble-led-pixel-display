@@ -2091,7 +2091,7 @@ class BleLedPixelAPI:
             )
 
             if not self.is_connected:
-                await self.connect()
+                await self.ensure_connected()  # respects the connect cooldown
 
             # As in display_text: a SendPlan is not a sequence of frames.
             success = await self._bluetooth.send_plan(plan, ack_timeout=25.0, still_current=still_current)
