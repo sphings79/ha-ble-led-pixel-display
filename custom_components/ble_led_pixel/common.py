@@ -18,6 +18,7 @@ from .const import (
     TEXT_GRADIENTS,
     text_size_from_font_size,
 )
+from .exceptions import BleLedPixelConnectionError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,6 +26,18 @@ _LOGGER = logging.getLogger(__name__)
 # as an automation writes to it, so the warning is emitted when the value
 # changes rather than on every update.
 _LINE_SPACING_NOTED: dict[str, int] = {}
+
+
+def _failure_level(api=None, err: Exception | None = None) -> int:
+    """How loudly to report a display update that did not work.
+
+    A panel that is out of reach is already reported by the Bluetooth client,
+    so the updates that fail because of it are debug output.
+    """
+    unreachable = isinstance(err, BleLedPixelConnectionError) or (
+        api is not None and not api.is_connected
+    )
+    return logging.DEBUG if unreachable else logging.ERROR
 
 
 def rgb_to_hex(r: int, g: int, b: int) -> str:
@@ -229,7 +242,7 @@ async def update_panel_display(hass: HomeAssistant, device_name: str, api, text:
             return await _update_textimage_mode(hass, device_name, api, text, save_slot)
 
     except Exception as err:
-        _LOGGER.error("Error during display update: %s", err)
+        _LOGGER.log(_failure_level(err=err), "Error during display update: %s", err)
         return False
 
 
@@ -320,12 +333,12 @@ async def _update_textimage_mode(hass: HomeAssistant, device_name: str, api, tex
                        processed_text, font_name or "OpenSans-Light.ttf",
                        f"{font_size:.1f}px" if font_size else "Auto", antialias, line_spacing, text_color, bg_color)
         else:
-            _LOGGER.error("Display update failed")
+            _LOGGER.log(_failure_level(api=api), "Display update failed")
             
         return success
         
     except Exception as err:
-        _LOGGER.error("Error in textimage mode update: %s", err)
+        _LOGGER.log(_failure_level(err=err), "Error in textimage mode update: %s", err)
         return False
 
 
@@ -371,12 +384,12 @@ async def _update_clock_mode(hass: HomeAssistant, device_name: str, api) -> bool
             _LOGGER.info("Clock mode activated: style=%d, 24h=%s, show_date=%s",
                        clock_style, format_24, show_date)
         else:
-            _LOGGER.error("Failed to activate clock mode")
+            _LOGGER.log(_failure_level(api=api), "Failed to activate clock mode")
 
         return success
 
     except Exception as err:
-        _LOGGER.error("Error in clock mode update: %s", err)
+        _LOGGER.log(_failure_level(err=err), "Error in clock mode update: %s", err)
         return False
 
 
@@ -517,12 +530,12 @@ async def _update_text_mode(hass: HomeAssistant, device_name: str, api, text: st
             _LOGGER.info("Text mode update successful: %s (color=#%s, bg=%s, font=%s, anim=%d, speed=%d)",
                        processed_text, color, f"#{bg_color}" if bg_color else "none", font, animation, speed)
         else:
-            _LOGGER.error("Text mode update failed")
+            _LOGGER.log(_failure_level(api=api), "Text mode update failed")
 
         return success
 
     except Exception as err:
-        _LOGGER.error("Error in text mode update: %s", err)
+        _LOGGER.log(_failure_level(err=err), "Error in text mode update: %s", err)
         return False
 
 

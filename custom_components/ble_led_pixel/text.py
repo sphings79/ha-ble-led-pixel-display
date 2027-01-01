@@ -135,7 +135,7 @@ class BleLedPixelTextDisplay(TextEntity, RestoreEntity):
             await self._update_display(processed_text)
                 
         except BleLedPixelConnectionError as err:
-            _LOGGER.error("Connection error while displaying text: %s", err)
+            _LOGGER.debug("Connection error while displaying text: %s", err)
             # Don't set unavailable to allow retry
         except Exception as err:
             _LOGGER.error("Unexpected error while displaying text: %s", err)

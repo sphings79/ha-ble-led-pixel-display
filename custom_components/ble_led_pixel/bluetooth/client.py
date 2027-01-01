@@ -139,6 +139,8 @@ class BluetoothClient:
         self._connect_failures = 0
         self._next_connect_at = 0.0  # time.monotonic()
         self._connected_at: float | None = None
+        # An unreachable panel is warned about once, not on every attempt.
+        self._unreachable = False
 
     def connect_cooldown_remaining(self) -> float:
         """Seconds until the next automatic connect is allowed (0 if now)."""
@@ -153,7 +155,8 @@ class BluetoothClient:
         )
         self._connect_failures += 1
         self._next_connect_at = time.monotonic() + delay
-        _LOGGER.warning(
+        _LOGGER.log(
+            logging.WARNING if self._connect_failures == 1 else logging.DEBUG,
             "LED panel %s: %s; no new connect for %.0fs (failure %d in a row)",
             self._address, why, delay, self._connect_failures,
         )
@@ -280,7 +283,7 @@ class BluetoothClient:
             try:
                 return await self._connect_locked(self._notification_handler)
             except BleLedPixelConnectionError as err:
-                _LOGGER.warning("Reconnect to %s failed: %s", self._address, err)
+                _LOGGER.debug("Reconnect to %s failed: %s", self._address, err)
                 return False
 
     async def _connect_locked(self, notification_handler: Callable[[Any, bytearray], None]) -> bool:
@@ -333,18 +336,30 @@ class BluetoothClient:
                 raise
             self._connected_at = time.monotonic()
             _LOGGER.info("Successfully connected to LED panel")
+            if self._unreachable:
+                self._unreachable = False
+                _LOGGER.info("LED panel %s is reachable again", self._address)
             return True
 
         except BleakError as err:
-            _LOGGER.error("Failed to connect to %s: %s", self._address, err)
+            self._note_unreachable(err)
             if contacted:
                 self._note_connect_failure("connect failed")
             raise BleLedPixelConnectionError(f"Connection failed: {err}") from err
         except Exception as err:
-            _LOGGER.error("Unexpected error connecting to %s: %s", self._address, err)
+            self._note_unreachable(err)
             if contacted:
                 self._note_connect_failure("connect failed")
             raise BleLedPixelConnectionError(f"Connection failed: {err}") from err
+
+    def _note_unreachable(self, err: Exception) -> None:
+        """Warn about the first failed connect; the rest is debug output."""
+        _LOGGER.log(
+            logging.DEBUG if self._unreachable else logging.WARNING,
+            "LED panel %s is unreachable: %s (further failed attempts are "
+            "only logged at debug level)", self._address, err,
+        )
+        self._unreachable = True
 
     async def _drop_half_open_link(self) -> None:
         """Forget a link whose notifications could not be enabled."""

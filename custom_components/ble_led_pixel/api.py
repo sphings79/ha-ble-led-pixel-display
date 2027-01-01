@@ -463,7 +463,7 @@ class BleLedPixelAPI:
                     # not reset the backoff, or a chatty panel that refuses
                     # connections turns this into a busy loop.
                     delay = min(delay * 2, RECONNECT_BACKOFF_MAX)
-                    _LOGGER.warning(
+                    _LOGGER.debug(
                         "Reconnect to %s failed; next attempt in %.0fs "
                         "(or as soon as it advertises)", self._address, delay,
                     )
@@ -2009,7 +2009,7 @@ class BleLedPixelAPI:
             # A SendPlan, not a list of frames: longer texts exceed one BLE
             # packet, so send_plan chunks each window and awaits its ACK.
             if not await self.ensure_connected():
-                _LOGGER.error("Cannot connect to send text plan")
+                _LOGGER.debug("Cannot connect to send text plan")
                 return False
 
             # Checked again under the send lock: reconnecting (which runs any
