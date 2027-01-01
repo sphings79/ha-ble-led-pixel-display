@@ -1,7 +1,7 @@
 """Device registration shared by every entity of a panel."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 
@@ -37,3 +37,16 @@ def panel_device_info(api: "BleLedPixelAPI", address: str, name: str) -> DeviceI
         sw_version="1.0",
         connections={(CONNECTION_BLUETOOTH, address)},
     )
+
+
+def find_device(registry: Any, address: str, entry_id: str) -> Any:
+    """The panel's entry in the device registry, or None.
+
+    ``async_get_device`` stops working in HA 2027.8; older versions do not
+    have its replacement yet.
+    """
+    identifier = (DOMAIN, address)
+    by_identifier = getattr(registry, "async_get_device_by_identifier", None)
+    if by_identifier is not None:
+        return by_identifier(identifier, entry_id)
+    return registry.async_get_device(identifiers={identifier})

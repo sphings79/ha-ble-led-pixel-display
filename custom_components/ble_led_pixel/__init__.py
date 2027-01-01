@@ -25,6 +25,7 @@ from .card import async_register_card
 from .api import BleLedPixelAPI, BleLedPixelConnectionError, BleLedPixelTimeoutError
 from . import brands
 from .const import DOMAIN, CONF_ADDRESS, CONF_NAME, OPT_REMOTE_BRANDS
+from .entity import find_device
 from .fonts import build_font_index, set_config_fonts_dir
 from .services import async_setup_services
 from .unknown_panel import async_report_unknown_panel, report_info_for
@@ -104,7 +105,7 @@ def _start_brand_updates(
         brand = api.refresh_brand()
         if brand:
             registry = dr.async_get(hass)
-            device = registry.async_get_device(identifiers={(DOMAIN, address)})
+            device = find_device(registry, address, entry.entry_id)
             if device is not None and device.manufacturer != brand:
                 registry.async_update_device(device.id, manufacturer=brand)
         await async_report_unknown_panel(hass, address, report_info_for(api))

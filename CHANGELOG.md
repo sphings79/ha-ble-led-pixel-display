@@ -600,6 +600,13 @@ out is easy and undoing it needs physical access to the power supply.
   stored on the config entry the first time it is seen and reused when the
   panel is quiet.
 
+## [2.7.0-beta.3] - 2027-01-01
+
+### Fixed
+
+- **No more deprecation warning for `async_get_device`.** Home Assistant would
+  have removed the call in 2027.8. Reported by cmarqu (#25).
+
 ## [2.7.0-beta.2] - 2026-12-31
 
 ### Added
